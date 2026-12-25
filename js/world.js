@@ -119,8 +119,8 @@ export function movePlayer(w, p, i, dt, k = 1) {
   p.h += (EYE[p.stance] - p.h) * Math.min(1, dt * (p.stance === PRONE ? 6 : 11));
   const f = i.f || 0, s = i.s || 0, l = Math.hypot(f, s) || 1, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
   p.sprint = i.sprint && f > .3 && p.stance === STAND && !i.ads ? 1 : 0;
-  const base = (p.sprint ? 5.2 : p.stance === STAND ? (i.walk ? 1.9 : 3.5) : p.stance === CROUCH ? (i.walk ? 1.2 : 1.9) : .75) * (i.ads ? .62 : 1) * k, mag = Math.min(1, Math.hypot(f, s));
-  const wx = (-sn * f + cs * s) / l * base * mag, wz = (-cs * f - sn * s) / l * base * mag, a = Math.min(1, dt * (p.ground ? 12 : 2));
+  const base = (p.sprint ? 4.1 : p.stance === STAND ? (i.walk ? 1.4 : 2.65) : p.stance === CROUCH ? (i.walk ? .95 : 1.45) : .55) * (i.ads ? .6 : 1) * k, mag = Math.min(1, Math.hypot(f, s));
+  const wx = (-sn * f + cs * s) / l * base * mag, wz = (-cs * f - sn * s) / l * base * mag, a = Math.min(1, dt * (p.ground ? 10 : 2));
   p.vx += (wx - p.vx) * a; p.vz += (wz - p.vz) * a; p.vy -= 16 * dt;
   const H = HGT[p.stance], r = .28; let mx = p.vx * dt, mz = p.vz * dt; const n = Math.max(1, Math.ceil(Math.max(Math.abs(mx), Math.abs(mz)) / .12)); mx /= n; mz /= n; const ox = p.x, oz = p.z;
   for (let q = 0; q < n; q++) {
@@ -143,8 +143,8 @@ export function tryVault(w, p) {
   const sn = -Math.sin(p.yaw), cs = -Math.cos(p.yaw), hit = w.ray(p.x, p.y + .5, p.z, sn, 0, cs, 1); if (!hit) return false;
   for (let top = .4; top <= 1.35; top += .1) {
     const ex = p.x + sn * (hit.t + .32), ez = p.z + cs * (hit.t + .32); if (!w.bodyFree(ex, p.y + top, ez, HGT[1] - .05, .2)) continue;
-    for (let d = .4; d <= 1.7; d += .1) { const x = p.x + sn * (hit.t + d), z = p.z + cs * (hit.t + d); if (!w.bodyFree(x, p.y + top, z, HGT[1] - .05, .2)) break; if (w.bodyFree(x, p.y + .03, z, HGT[1])) { startVault(p, x, p.y + .03, z, top + .1, .6); return true; } }
-    if (w.bodyFree(ex, p.y + top + .02, ez, HGT[1])) { startVault(p, ex, p.y + top + .02, ez, .15, .6); return true; }
+    for (let d = .4; d <= 1.7; d += .1) { const x = p.x + sn * (hit.t + d), z = p.z + cs * (hit.t + d); if (!w.bodyFree(x, p.y + top, z, HGT[1] - .05, .2)) break; if (w.bodyFree(x, p.y + .03, z, HGT[1])) { startVault(p, x, p.y + .03, z, top + .1, .74); return true; } }
+    if (w.bodyFree(ex, p.y + top + .02, ez, HGT[1])) { startVault(p, ex, p.y + top + .02, ez, .15, .74); return true; }
   }
   return false;
 }
@@ -159,15 +159,15 @@ export function startRappel(w, p) {
   p.rappel = { k }; p.stance = 0; p.lean = 0; p.x = x; p.y = y; p.z = z; p.vx = p.vy = p.vz = 0; return true;
 }
 function moveRappel(w, p, i, dt) {
-  const f = FACADES[p.rappel.k], [nx] = nrm(f), sp = i.sprint ? 3 : 1.9; p.h += (EYE[1] - p.h) * Math.min(1, dt * 8); p.lean += ((i.lean || 0) - p.lean) * Math.min(1, dt * 9); p.sprint = 0;
+  const f = FACADES[p.rappel.k], [nx] = nrm(f), sp = i.sprint ? 2.3 : 1.4; p.h += (EYE[1] - p.h) * Math.min(1, dt * 8); p.lean += ((i.lean || 0) - p.lean) * Math.min(1, dt * 9); p.sprint = 0;
   const side = (i.s || 0) * (nx ? -Math.sin(p.yaw) : Math.cos(p.yaw)), ox = p.x, oy = p.y, oz = p.z, ny = clamp(p.y + (i.f || 0) * sp * dt, f.base, f.top - .5), nu = clamp((nx ? p.z : p.x) + side * sp * dt, f.a + .4, f.b - .4);
   const x = nx ? p.x : nu, z = nx ? nu : p.z; if (w.bodyFree(x, p.y, z, HGT[1])) { p.x = x; p.z = z; } let low = 0; if (w.bodyFree(p.x, ny, p.z, HGT[1])) p.y = ny; else if (ny < p.y) low = 1;
   p.moving = Math.hypot(p.x - ox, p.y - oy, p.z - oz) / Math.max(dt, 1e-4); p.step += p.moving * dt; if ((p.y <= f.base + .02 || low) && i.f < 0) { p.rappel = null; p.ground = 1; }
 }
 export function rappelAction(w, p) { // swing through a window or mantle onto the roof
   const f = FACADES[p.rappel.k], [nx, nz] = nrm(f);
-  if (p.y > f.top - 1.1) { const x = p.x - nx * 1.2, z = p.z - nz * 1.2; if (w.bodyFree(x, f.top + .02, z, HGT[1])) { p.rappel = null; startVault(p, x, f.top + .02, z, .5, .8); return 'roof'; } }
-  for (const o of w.openings) { if (!o.ext || o.kind === 'arch' || o.axis !== f.axis || Math.abs(o.c - f.c) > .1) continue; const u = nx ? p.z : p.x; if (Math.abs(u - o.u) > .75 || Math.abs(p.y + .6 - (o.y0 + .5)) > 1.2 || w.panels[o.panel].up) continue; const x = nx ? o.c - nx * .75 : o.u, z = nx ? o.u : o.c - nz * .75; for (const y of [LV[o.lv] + .03, o.y0 + .03]) if (w.bodyFree(x, y, z, HGT[1])) { p.rappel = null; startVault(p, x, y, z, .25, .7); return 'window'; } }
+  if (p.y > f.top - 1.1) { const x = p.x - nx * 1.2, z = p.z - nz * 1.2; if (w.bodyFree(x, f.top + .02, z, HGT[1])) { p.rappel = null; startVault(p, x, f.top + .02, z, .5, .95); return 'roof'; } }
+  for (const o of w.openings) { if (!o.ext || o.kind === 'arch' || o.axis !== f.axis || Math.abs(o.c - f.c) > .1) continue; const u = nx ? p.z : p.x; if (Math.abs(u - o.u) > .75 || Math.abs(p.y + .6 - (o.y0 + .5)) > 1.2 || w.panels[o.panel].up) continue; const x = nx ? o.c - nx * .75 : o.u, z = nx ? o.u : o.c - nz * .75; for (const y of [LV[o.lv] + .03, o.y0 + .03]) if (w.bodyFree(x, y, z, HGT[1])) { p.rappel = null; startVault(p, x, y, z, .25, .85); return 'window'; } }
   return false;
 }
 // ------------------------------------------------------------------ navigation grid

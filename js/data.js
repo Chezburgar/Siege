@@ -1,21 +1,23 @@
 // DRYWALL - original roster, weapons and tuning. All names, stats and gadgets belong to this game.
 export const ATK = 0, DEF = 1;
-export const RULES = { pick: 30, prep: 45, action: 180, end: 7, fuse: 45, plant: 7, disarm: 7, reinforce: 5, barricade: 2.6, unbar: 0.9, revive: 5, bleed: 40 };
+export const RULES = { pick: 30, prep: 45, action: 180, end: 7, fuse: 45, plant: 7, disarm: 7, reinforce: 5, barricade: 2.6, unbar: 0.9, revive: 5, bleed: 40, unc4: 10 };
 
 // spread = hip spread (rad), rec = [vertical, horizontal] kick in degrees, ads = seconds to aim
+// kick: degrees per shot. up climbs, first scales the opening round, grow [rounds, factor] builds over a burst, side is a looping
+// left/right pattern (positive = right), rnd is [vertical, horizontal] noise, back is the share that settles by itself.
 export const WEAPONS = {
-  kestrel: { name: 'Kestrel 5', cls: 'ar', wear: 26, dmg: 42, rpm: 780, mag: 31, res: 155, reload: 2.5, rec: [.62, .3], spread: .045, ads: .26, fall: [25, 45, .6], hole: .06, snd: [1, .9] },
-  brandt: { name: 'Brandt H7', cls: 'ar', wear: 32, dmg: 52, rpm: 620, mag: 26, res: 130, reload: 2.9, rec: [.85, .28], spread: .05, ads: .3, fall: [28, 50, .62], hole: .07, snd: [.85, 1] },
-  sorrel: { name: 'Sorrel A2', cls: 'ar', wear: 23, dmg: 38, rpm: 860, mag: 36, res: 144, reload: 2.4, rec: [.58, .42], spread: .045, ads: .25, fall: [24, 42, .6], hole: .06, snd: [1.1, .85] },
-  halyard: { name: 'Halyard DM', cls: 'dmr', wear: 45, dmg: 78, rpm: 330, mag: 16, res: 80, reload: 2.8, rec: [1.7, .4], spread: .06, ads: .34, fall: [40, 70, .75], hole: .09, semi: 1, zoom: 2.4, snd: [.72, 1.1] },
-  ox: { name: 'Ox LMG', cls: 'lmg', wear: 30, dmg: 44, rpm: 660, mag: 80, res: 160, reload: 5.2, rec: [.8, .5], spread: .07, ads: .45, fall: [30, 55, .65], hole: .07, snd: [.8, 1] },
-  pip: { name: 'Pip 9', cls: 'smg', wear: 16, dmg: 30, rpm: 920, mag: 32, res: 160, reload: 2.2, rec: [.45, .3], spread: .035, ads: .2, fall: [16, 30, .5], hole: .05, snd: [1.35, .7] },
-  marlow: { name: 'Marlow C', cls: 'smg', wear: 19, dmg: 36, rpm: 720, mag: 30, res: 150, reload: 2.4, rec: [.5, .22], spread: .035, ads: .21, fall: [18, 32, .55], hole: .05, snd: [1.2, .75] },
-  vesper: { name: 'Vesper SD', cls: 'smg', wear: 17, dmg: 33, rpm: 800, mag: 30, res: 150, reload: 2.3, rec: [.42, .25], spread: .035, ads: .21, fall: [16, 28, .5], hole: .05, quiet: 1, snd: [1.2, .3] },
-  gale: { name: 'Gale 12', cls: 'sg', wear: 62, dmg: 24, pellets: 8, rpm: 95, mag: 7, res: 35, reload: 3.6, rec: [3, .6], spread: .055, ads: .24, fall: [6, 14, .25], hole: .1, semi: 1, snd: [.6, 1.2] },
-  stub: { name: 'Stub Auto', cls: 'sg', wear: 44, dmg: 17, pellets: 8, rpm: 260, mag: 10, res: 50, reload: 3, rec: [2.1, .8], spread: .065, ads: .22, fall: [5, 12, .25], hole: .09, semi: 1, snd: [.7, 1.1] },
-  penny: { name: 'Penny .45', cls: 'pistol', wear: 22, dmg: 48, rpm: 400, mag: 12, res: 48, reload: 1.7, rec: [1.2, .3], spread: .03, ads: .15, fall: [12, 24, .5], hole: .05, semi: 1, snd: [1.3, .7] },
-  tern: { name: 'Tern 9', cls: 'pistol', wear: 16, dmg: 38, rpm: 500, mag: 17, res: 68, reload: 1.6, rec: [.8, .25], spread: .026, ads: .14, fall: [12, 24, .5], hole: .05, semi: 1, snd: [1.5, .6] },
+  kestrel: { name: 'Kestrel 5', cls: 'ar', wear: 26, dmg: 42, rpm: 780, mag: 31, res: 155, reload: 2.5, kick: { up: 1.4, first: 1.5, side: [.1, .2, .45, .7, .85, .75, .4, 0, -.5, -.85, -1, -.85, -.5, 0], rnd: [.24, .2], feel: 'Climbs right, then swings back left' }, spread: .045, ads: .26, fall: [25, 45, .6], hole: .06, snd: [1, .9] },
+  brandt: { name: 'Brandt H7', cls: 'ar', wear: 32, dmg: 52, rpm: 620, mag: 26, res: 130, reload: 2.9, kick: { up: 2.05, first: 1.35, side: [.15, .4, .65, .8, .85, .85, .8, .7, .4, .1], rnd: [.34, .24], feel: 'Heavy climb with a hard pull to the right' }, spread: .05, ads: .3, fall: [28, 50, .62], hole: .07, snd: [.85, 1] },
+  sorrel: { name: 'Sorrel A2', cls: 'ar', wear: 23, dmg: 38, rpm: 860, mag: 36, res: 144, reload: 2.4, kick: { up: 1.25, first: 1.3, side: [.9, 1.3, .9, .1, -1.1, -1.7, -1.4, -.4, 1, 1.7, 1.3, .2, -1.2, -1.6], rnd: [.22, .34], feel: 'Fast, wide zigzag from side to side' }, spread: .045, ads: .25, fall: [24, 42, .6], hole: .06, snd: [1.1, .85] },
+  halyard: { name: 'Halyard DM', cls: 'dmr', wear: 45, dmg: 78, rpm: 330, mag: 16, res: 80, reload: 2.8, kick: { up: 3.8, first: 1, side: [.9, -1.1, .7, -.8], rnd: [.5, .4], back: .5, feel: 'Big jump each shot, half of it settles back' }, spread: .06, ads: .34, fall: [40, 70, .75], hole: .09, semi: 1, zoom: 2.4, snd: [.72, 1.1] },
+  ox: { name: 'Ox LMG', cls: 'lmg', wear: 30, dmg: 44, rpm: 660, mag: 80, res: 160, reload: 5.2, kick: { up: 1.2, first: 1.7, grow: [22, 1.9], side: [.4, .7, .6, -.3, -.9, -.8, .1, .9, 1.1, .4, -.8, -1.3], rnd: [.45, .55], feel: 'Manageable at first, wild after twenty rounds' }, spread: .07, ads: .45, fall: [30, 55, .65], hole: .07, snd: [.8, 1] },
+  pip: { name: 'Pip 9', cls: 'smg', wear: 16, dmg: 30, rpm: 920, mag: 32, res: 160, reload: 2.2, kick: { up: .98, first: 1.2, side: [0, .1, -.1], rnd: [.34, .95], feel: 'Low climb, nervous side-to-side jitter' }, spread: .035, ads: .2, fall: [16, 30, .5], hole: .05, snd: [1.35, .7] },
+  marlow: { name: 'Marlow C', cls: 'smg', wear: 19, dmg: 36, rpm: 720, mag: 30, res: 150, reload: 2.4, kick: { up: 1.25, first: 1.2, side: [-.25, -.42, -.5, -.55, -.55, -.5], rnd: [.2, .14], feel: 'Smooth, steady drift to the left' }, spread: .035, ads: .21, fall: [18, 32, .55], hole: .05, snd: [1.2, .75] },
+  vesper: { name: 'Vesper SD', cls: 'smg', wear: 17, dmg: 33, rpm: 800, mag: 30, res: 150, reload: 2.3, kick: { up: 1, first: 1.1, side: [0, 0, .05, 0, -.05, 0, 0, -.7, -1.2, -1.3, -.9, .4, 1.1, 1.3, .9], rnd: [.2, .18], feel: 'Straight for seven rounds, then breaks left' }, spread: .035, ads: .21, fall: [16, 28, .5], hole: .05, quiet: 1, snd: [1.2, .3] },
+  gale: { name: 'Gale 12', cls: 'sg', wear: 62, dmg: 24, pellets: 8, rpm: 95, mag: 7, res: 35, reload: 3.6, kick: { up: 7, first: 1, side: [1.2, -.9], rnd: [.9, 1.1], back: .5, feel: 'Kicks like a door' }, spread: .055, ads: .24, fall: [6, 14, .25], hole: .1, semi: 1, snd: [.6, 1.2] },
+  stub: { name: 'Stub Auto', cls: 'sg', wear: 44, dmg: 17, pellets: 8, rpm: 260, mag: 10, res: 50, reload: 3, kick: { up: 4.6, first: 1, grow: [6, 1.35], side: [1, 1.3, .8], rnd: [.6, .5], back: .25, feel: 'Walks up and right with every shell' }, spread: .065, ads: .22, fall: [5, 12, .25], hole: .09, semi: 1, snd: [.7, 1.1] },
+  penny: { name: 'Penny .45', cls: 'pistol', wear: 22, dmg: 48, rpm: 400, mag: 12, res: 48, reload: 1.7, kick: { up: 3.3, first: 1, side: [-.5, .8, -.3], rnd: [.4, .45], back: .4, feel: 'Sharp snap, slow to settle' }, spread: .03, ads: .15, fall: [12, 24, .5], hole: .05, semi: 1, snd: [1.3, .7] },
+  tern: { name: 'Tern 9', cls: 'pistol', wear: 16, dmg: 38, rpm: 500, mag: 17, res: 68, reload: 1.6, kick: { up: 2.2, first: 1, side: [.25, -.3], rnd: [.35, .4], back: .3, feel: 'Light and quick' }, spread: .026, ads: .14, fall: [12, 24, .5], hole: .05, semi: 1, snd: [1.5, .6] },
 };
 export const SECOND = {
   breach: { name: 'Wall Charge', n: 2, desc: 'Sticks to soft walls, barricades and hatches. Detonate remotely.', place: 1, remote: 1 },

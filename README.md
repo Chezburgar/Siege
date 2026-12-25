@@ -21,11 +21,13 @@ a usage cap on it in the Metered dashboard. `?broker=host:port` uses a self-host
 ## How it behaves
 - **Walls** wear out where they are hit. One bullet leaves a mark; it takes about three to six on one spot to open a small hole, and explosives or a ram to make a doorway.
 - **The Porthole** is a one-way window. A punch cracks it, three punches turn it opaque from both sides, and shooting the red canister drops the glass out.
+- **Recoil** is a pattern per gun (`kick` in `js/data.js`): each climbs, drifts and settles differently, and the loadout screen says how.
+- **X** scans from drones and cameras, and detonates your charges on foot.
 - **Sound** reaches you through the openings it can really take, so opening a wall changes what you hear.
 - **Bots** notice, react and turn at limited speed, share what they have seen, and attack in two groups that enter together.
 
 ## Code
 `map.js` layout · `acoustics.js` how sound travels through doorways and holes · `anims.js` gadget animations · `world.js` collision, destruction, movement, navigation · `sim.js` match rules · `bots.js` AI ·
-`game.js` local player and camera · `gfx.js`, `models.js`, `fx.js` drawing · `audio.js` synthesised sound · `hud.js`, `main.js` interface
+`game.js` local player and camera · `gfx.js`, `models.js`, `fx.js` drawing · `audio.js` synthesised sound · `hud.js`, `main.js`, `admin.js` interface
 
 Libraries: three.js and PeerJS (MIT). Fonts: Big Shoulders Display and Barlow (SIL OFL). Menu track: "Aboard a Aurora (Game Menu Pulse)" by whvle.

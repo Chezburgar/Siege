@@ -4,9 +4,10 @@ import { SITES, SPAWNS, ROOMS, LV, W, D, insideXZ, inside } from './map.js';
 import { World, Nav, newBody, movePlayer, eyeOf, dirOf, clamp, dist3, wrap, SOLID, EMPTY, GLASS, PORT } from './world.js';
 import { Acoustics } from './acoustics.js';
 import { Bot, Team } from './bots.js';
+import { proof } from './admin.js';
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
 export const ELECTRONIC = new Set(['drone', 'zdrone', 'eye', 'cam', 'damp', 'inter', 'rail', 'trip', 'bell']);
-export const ENT_R = { drone: .16, zdrone: .16, cam: .15, eye: .1, damp: .16, inter: .17, rail: .16, trip: .13, bell: .13, shard: .14, tangle: .13, wire: 0, breach: .2, lance: .3, drill: .2, bolt: .1, satchel: .14, uplink: 0 };
+export const ENT_R = { drone: .16, zdrone: .16, cam: .15, eye: .1, damp: .16, inter: .17, rail: .16, trip: .13, bell: .13, shard: .14, tangle: .13, wire: 0, c4: 0, breach: .2, lance: .3, drill: .2, bolt: .1, satchel: .14, uplink: 0 };
 
 // World-changing events are applied by this one function on every peer
 export function applyWorld(w, e) {
@@ -16,7 +17,7 @@ export function applyWorld(w, e) {
   else if (e.e === 'box') w.addBox({ ...e.b }); else if (e.e === 'unbox') w.removeBox(e.id); else if (e.e === 'reset') { w.reset(); for (const o of w.openings) if (o.ext && o.panel >= 0) applyWorld(w, { e: 'fill', p: o.panel, v: SOLID }); }
 }
 export function moveDrone(w, d, i, dt) {
-  const f = i.f || 0, s = i.s || 0, l = Math.max(1, Math.hypot(f, s)), sp = 4.6, sn = Math.sin(d.yaw), cs = Math.cos(d.yaw), a = Math.min(1, dt * 7); d.vx += ((-sn * f + cs * s) / l * sp - d.vx) * a; d.vz += ((-cs * f - sn * s) / l * sp - d.vz) * a; d.vy -= 13 * dt;
+  const f = i.f || 0, s = i.s || 0, l = Math.max(1, Math.hypot(f, s)), sp = 2.9, sn = Math.sin(d.yaw), cs = Math.cos(d.yaw), a = Math.min(1, dt * 6); d.vx += ((-sn * f + cs * s) / l * sp - d.vx) * a; d.vz += ((-cs * f - sn * s) / l * sp - d.vz) * a; d.vy -= 13 * dt;
   // Coyote time and a short input buffer: a press just before landing or just after an edge still counts.
   d.air = d.ground ? 0 : (d.air ?? 1) + dt; d.want = i.jump ? .16 : Math.max(0, (d.want || 0) - dt); if (d.want > 0 && d.air < .1) { d.vy = 5; d.want = 0; d.air = 1; d.hop = 1; }
   const free = (x, y, z) => !w.blocked(x - .12, y + .02, z - .12, x + .12, y + .16, z + .12), n = 3; let g = 0;
@@ -30,6 +31,11 @@ const inRoom = (r, b) => { const y = LV[r.lv]; return b.x > r.x0 && b.x < r.x1 &
 export const inSite = (site, b) => inRoom(ROOMS[SITES[site].ra], b) || inRoom(ROOMS[SITES[site].rb], b);
 // What would holding F do right now? Shared by HUD prompts, bots and the host.
 export function interaction(c, p) {
+  const a = reach(c, p); if (a && ['revive', 'disarm', 'plant'].includes(a.k) || !p.alive || p.down || p.b.vault || p.b.rappel || !['prep', 'action'].includes(c.phase)) return a;
+  for (const e of c.ents.values()) if (e.type === 'c4' && e.on === p.i) return { k: 'unc4', id: e.id, t: RULES.unc4, label: `Pull the C4 off (${RULES.unc4} s)` };
+  return a;
+}
+function reach(c, p) {
   const b = p.b; if (!p.alive || p.down || b.vault) return null; const w = c.world, act = c.phase === 'action' || c.phase === 'prep'; if (!act) return null;
   if (b.rappel) return null;
   for (const q of c.players) if (q !== p && q.team === p.team && q.alive && q.down && dist3(q.b, b) < 1.6) return { k: 'revive', id: q.i, t: RULES.revive, label: 'Revive ' + q.name };
@@ -57,7 +63,7 @@ export class Sim {
     this.teams = [new Team(this, ATK), new Team(this, DEF)]; this.brains = new Map(); for (const p of this.players) if (p.bot && !this.opts.sandbox) this.brains.set(p.i, new Bot(this, p));
     this.nextRound();
   }
-  toBot(p) { p.bot = true; p.peer = null; p.name += ' (bot)'; this.brains.set(p.i, new Bot(this, p)); this.roster(); }
+  toBot(p) { for (const e of [...this.ents.values()]) if (e.type === 'c4' && e.owner === p.i) this.del(e); p.bot = true; p.peer = null; p.name += ' (bot)'; this.brains.set(p.i, new Bot(this, p)); this.roster(); }
   emit(e) { applyWorld(this.world, e); this.out(e); }
   roster() { this.emit({ e: 'roster', p: this.players.map(p => ({ i: p.i, name: p.name, team: p.team, side: p.side, bot: p.bot, peer: p.peer, op: p.op, prim: p.prim, sec: p.sec, k: p.k, d: p.d, pts: p.pts, ready: p.ready, max: p.max })) }); }
   setPhase(ph, left, x = {}) { this.phase = ph; this.left = left; this.emit({ e: 'phase', ph, left, round: this.round, score: this.score, site: this.site, ...x }); }
@@ -81,7 +87,7 @@ export class Sim {
     this.roster(); this.nav = new Nav(this.world); this.setPhase('prep', this.opts.prep); for (const t of this.teams) t.newRound(); for (const b of this.brains.values()) b.newRound();
   }
   // ---- entities
-  add(type, o) { const e = { id: this.eid++, type, off: 0, x: 0, y: 0, z: 0, yaw: 0, n: [0, 1, 0], hp: 1, born: this.t, ...o }; this.ents.set(e.id, e); this.emit({ e: 'add', ent: { id: e.id, type, owner: e.owner, team: e.team, x: r3(e.x), y: r3(e.y), z: r3(e.z), yaw: r3(e.yaw), pitch: e.pitch, n: e.n, kind: e.kind, label: e.label, ax: e.ax, w: e.w, ch: e.ch } }); return e; }
+  add(type, o) { const e = { id: this.eid++, type, off: 0, x: 0, y: 0, z: 0, yaw: 0, n: [0, 1, 0], hp: 1, born: this.t, ...o }; this.ents.set(e.id, e); this.emit({ e: 'add', ent: { id: e.id, type, owner: e.owner, team: e.team, x: r3(e.x), y: r3(e.y), z: r3(e.z), yaw: r3(e.yaw), pitch: e.pitch, n: e.n, kind: e.kind, label: e.label, ax: e.ax, w: e.w, ch: e.ch, on: e.on } }); return e; }
   del(e, fx) { if (!this.ents.has(e.id)) return; this.ents.delete(e.id); if (e.boxId) this.emit({ e: 'unbox', id: e.boxId }); this.emit({ e: 'del', id: e.id, fx, x: r2(e.x), y: r2(e.y), z: r2(e.z) }); }
   launchDrone(p, type, x, y, z) { return this.add(type, { x, y, z, yaw: p.b.yaw, owner: p.i, team: p.team, vx: 0, vy: 0, vz: 0, ch: type === 'zdrone' ? 3 : 0 }); }
   jammed(e, r = 2.8) { for (const j of this.ents.values()) if (j.type === 'damp' && j.off < this.t && dist3(j, e) < r) return true; return false; }
@@ -186,14 +192,21 @@ export class Sim {
     const p = this.players[i]; if (!p) return;
     switch (m.k) {
       case 'pose': if (m.n !== p.tp || !p.alive || ![m.x, m.y, m.z, m.yaw, m.pitch, m.h].every(Number.isFinite)) return; Object.assign(p.b, { yaw: m.yaw, pitch: m.pitch, h: m.h, stance: m.st, lean: m.l, rappel: m.r ? {} : null, vault: m.v ? {} : null, moving: m.mv, sprint: m.sp }); if (!(this.phase === 'prep' && p.team === ATK)) { const far = Math.hypot(m.x - p.b.x, m.z - p.b.z); if (far < 4) { p.b.x = m.x; p.b.y = m.y; p.b.z = m.z; } else { p.tp++; this.emit({ e: 'tp', i, x: r3(p.b.x), y: r3(p.b.y), z: r3(p.b.z), yaw: p.b.yaw, n: p.tp }); } } p.w = m.w; p.ads = m.a; p.use = !!m.u; p.eq = m.q; if (m.dr) { const e = this.ents.get(m.dr[0]); if (e && e.owner === i && e.off < this.t && !this.jammed(e)) { e.x = m.dr[1]; e.y = m.dr[2]; e.z = m.dr[3]; e.yaw = m.dr[4]; e.pitch = m.dr[5]; e.held = this.t; } } break;
-      case 'pick': this.pick(i, m); break; case 'shot': this.shot(i, m); break; case 'melee': this.melee(i); break; case 'gad': this.gadget(i, m); break; case 'gs': this.ready(i, m.s === 'g' ? 'g' : 's'); break; case 'det': if ([...this.ents.values()].some(e => e.owner === i && ['breach', 'lance', 'satchel'].includes(e.type))) { this.emit({ e: 'gs', i, id: 'det' }); this.later.push({ t: this.t + .18, f: () => p.alive && this.detonate(i) }); } break; case 'spot': this.spot(i, m); break; case 'dfire': this.droneFire(i, m); break;
+      case 'pick': this.pick(i, m); break; case 'shot': this.shot(i, m); break; case 'melee': this.melee(i); break; case 'gad': this.gadget(i, m); break; case 'gs': this.ready(i, m.s === 'g' ? 'g' : 's'); break; case 'det': if ([...this.ents.values()].some(e => e.owner === i && ['breach', 'lance', 'satchel'].includes(e.type))) { this.emit({ e: 'gs', i, id: 'det' }); this.later.push({ t: this.t + .18, f: () => p.alive && this.detonate(i) }); } break; case 'spot': this.spot(i, m); break; case 'dfire': this.droneFire(i, m); break; case 'adm': proof(m.t).then(ok => { if (ok && this.players[i] === p && !p.bot) this.admin(p, m); }); break;
       case 'dep': if (p.alive && !p.down) this.emit({ e: 'gs', i, id: 'throwd' }); break; case 'drone': if (p.alive && !p.down && p.drones > 1 && this.phase === 'action') { p.drones--; const e = eyeOf(p.b), d = dirOf(p.b.yaw, 0), n = this.launchDrone(p, 'drone', p.b.x + d[0] * .5, p.b.y + .4, p.b.z + d[2] * .5); this.emit({ e: 'ctl', i, id: n.id }); } break;
       case 'reload': this.emit({ e: 'reload', i, w: m.w }); this.noise(p.b.x, p.b.y, p.b.z, 7, i); break;
       case 'fall': this.hurt(p, clamp(m.d, 0, 60), -1, { part: 'limb' }); break; case 'chat': this.emit({ e: 'chat', i, s: String(m.s).slice(0, 120), team: m.team ? p.team : -1 }); break;
     }
   }
+  // ---- admin panel: a charge stuck to an opponent's backside. Only its owner can set it off; the victim needs ten seconds to pull it off.
+  admin(p, m) {
+    const c4 = [...this.ents.values()].filter(e => e.type === 'c4'), tell = s => this.emit({ e: 'tell', i: p.i, s });
+    if (m.c === 'stick') { const q = this.players[m.to]; if (!q || q.team === p.team || !q.alive || !['prep', 'action'].includes(this.phase) || c4.some(e => e.on === q.i)) return; this.add('c4', { owner: p.i, team: p.team, on: q.i, x: q.b.x, y: q.b.y + .9, z: q.b.z }); }
+    else if (m.c === 'blow') { const l = c4.filter(e => e.owner === p.i && (m.id === undefined || e.id === m.id) && !e.blow); if (!l.length) return; if (this.phase !== 'action') return tell('It only goes off once the round is live'); for (const e of l) { e.blow = this.t + .35; this.emit({ e: 'arm', id: e.id }); } }
+  }
   finish(p, a) {
     switch (a.k) {
+      case 'unc4': { const e = this.ents.get(a.id); if (!e || e.blow) break; this.del(e, 'spark'); p.pts += 20; this.emit({ e: 'tell', i: p.i, s: 'C4 removed' }); this.emit({ e: 'tell', i: e.owner, s: p.name + ' pulled your C4 off' }); break; }
       case 'revive': { const q = this.players[a.id]; q.down = false; q.hp = 40; p.pts += 50; this.emit({ e: 'up', i: q.i }); break; }
       case 'reinforce': p.reinf--; p.pts += 10; this.emit({ e: 'fill', p: a.id, v: SOLID, r: 1, by: p.i }); break;
       case 'barricade': this.emit({ e: 'fill', p: a.id, v: SOLID, by: p.i }); break; case 'unbar': this.emit({ e: 'fill', p: a.id, v: EMPTY }); break;
@@ -245,6 +258,7 @@ export class Sim {
         case 'tangle': if (live) { const q = foe(1.7); if (q) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r: 2, fx: 'bell' }); this.stun(q, 'conc', 4); this.hurt(q, 10, e.owner, { part: 'limb', w: 'tangle' }); this.mark(q, ATK, 3); } } break;
         case 'trip': if (live && on) { const o = this.world.openings[e.op]; for (const q of this.players) if (q.alive && q.team !== e.team && Math.abs((o.axis === 'x' ? q.b.x : q.b.z) - o.c) < .4 && Math.abs((o.axis === 'x' ? q.b.z : q.b.x) - o.u) < .8 && q.b.y > o.y0 - 1.2 && q.b.y < o.y1) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r: 2.5, fx: 'boom' }); this.hurt(q, 55, e.owner, { w: 'trip' }); break; } } break;
         case 'wire': for (const q of this.players) if (q.alive && q.team !== e.team && Math.abs(q.b.y - e.y) < .6 && Math.hypot(q.b.x - e.x, q.b.z - e.z) < 1.15) { q.slow = Math.max(q.slow, .5); if (T - (e.rat || 0) > .6 && q.b.moving > .3) { e.rat = T; this.emit({ e: 'rattle', x: r2(e.x), y: r2(e.y), z: r2(e.z) }); this.noise(e.x, e.y, e.z, 12, q.i); if (live && [...this.ents.values()].some(r => r.type === 'rail' && r.off < T && dist3(r, e) < 2.6)) this.hurt(q, 3, e.owner, { part: 'limb', w: 'rail' }); } } break;
+        case 'c4': { const q = this.players[e.on]; if (!q.alive) { this.del(e); break; } e.x = q.b.x; e.y = q.b.y + q.b.h * .55; e.z = q.b.z; if (e.blow && T >= e.blow) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); if (!live) break; this.kill(q, e.owner, { w: 'c4' }); this.explode(e.x, e.y, e.z, 2.4, 60, e.owner, { carve: .6 }); } break; }
         case 'port': if (!this.world.panels[e.panel].m.includes(GLASS)) this.del(e); break;
         case 'inter': if (on && e.ch > 0) for (const x of this.ents.values()) if (x.type === 'proj' && x.team !== e.team && dist3(x, e) < 4 && this.world.los({ x: e.x, y: e.y + .25, z: e.z }, x)) { e.ch--; this.emit({ e: 'zap', id: e.id, o: [r2(e.x), r2(e.y + .25), r2(e.z)], h: [r2(x.x), r2(x.y), r2(x.z), 'metal', 0] }); this.del(x, 'spark'); break; } break;
       }
