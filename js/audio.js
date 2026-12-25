@@ -1,6 +1,7 @@
-// Every effect is synthesised here. Only the menu track is a file.
+// Every effect is synthesised here, and the menu theme in theme.js. There are no audio files.
 // Positions go through acoustics.js, so a sound arrives from the doorway it came through, duller the further it had to bend.
-let ctx, sfx, noise, brown, tail, tailOut, force = false; export const vol = { master: .8, sfx: .9, music: .5 }; let song, songOn = false, songGain = 0;
+import { Theme } from './theme.js';
+let ctx, sfx, noise, brown, tail, tailOut, force = false; export const vol = { master: .8, sfx: .9, music: .5 }; let song = null, theme = null, songOn = false, songGain = 0;
 export function init(c) {
   ctx = c; const m = ctx.createDynamicsCompressor(); m.threshold.value = -13; m.ratio.value = 5; m.attack.value = .002; m.release.value = .16; sfx = ctx.createGain(); sfx.connect(m); m.connect(ctx.destination); const len = ctx.sampleRate * 2;
   noise = ctx.createBuffer(1, len, ctx.sampleRate); brown = ctx.createBuffer(1, len, ctx.sampleRate); const d = noise.getChannelData(0), b = brown.getChannelData(0); let q = 0; for (let i = 0; i < len; i++) { d[i] = Math.random() * 2 - 1; q = (q + .02 * d[i]) / 1.02; b[i] = q * 3.5; }
@@ -8,9 +9,14 @@ export function init(c) {
 }
 export const context = () => ctx;
 export function initTest(c) { force = true; live = 0; act.clear(); init(c); sfx.gain.value = .72; }
-export function unlock() { if (!ctx) init(new (window.AudioContext || window.webkitAudioContext)()); if (ctx.state === 'suspended') ctx.resume(); setVol(); if (songOn && song && song.paused) song.play().catch(() => {}); }
-export function setVol() { if (sfx && !force) sfx.gain.value = vol.master * vol.sfx; if (song) song.volume = Math.min(1, vol.master * vol.music * songGain); }
-export function music(on) { songOn = on; if (!song) { song = new Audio('assets/menu.mp3'); song.loop = true; song.preload = 'auto'; } clearInterval(music.t); if (on) song.play().catch(() => {}); music.t = setInterval(() => { songGain = Math.max(0, Math.min(1, songGain + (on ? .05 : -.05))); setVol(); if (songGain === 0 || songGain === 1) { clearInterval(music.t); if (!on) song.pause(); } }, 60); }
+export function unlock() { if (!ctx) init(new (window.AudioContext || window.webkitAudioContext)()); if (ctx.state === 'suspended') ctx.resume(); setVol(); if (songOn && (song ? song.paused : !theme)) music(true); }
+export function setVol() { if (sfx && !force) sfx.gain.value = vol.master * vol.sfx; const m = Math.min(1, vol.master * vol.music * songGain); if (song) song.volume = m; if (theme) theme.out.gain.value = m * 1.5; }
+// Menu music: the theme, or a file the player picked. That file stays in their browser.
+export function track(blob) { if (song) { song.pause(); URL.revokeObjectURL(song.src); song = null; } if (theme) { theme.stop(); theme = null; } if (blob) { song = new Audio(URL.createObjectURL(blob)); song.loop = true; } music(songOn); }
+export function music(on) {
+  songOn = on; clearInterval(music.t); if (on) { if (song) song.play().catch(() => {}); else if (ctx && !theme) theme = new Theme(ctx, noise, brown); }
+  music.t = setInterval(() => { songGain = Math.max(0, Math.min(1, songGain + (on ? .05 : -.05))); setVol(); if (songGain === 0 || songGain === 1) { clearInterval(music.t); if (!on) { if (song) song.pause(); if (theme) { theme.stop(); theme = null; } } } }, 60);
+}
 let L = { x: 0, y: 0, z: 0, yaw: 0, out: 0 }, hear = null; export const listener = (p, yaw, f, out) => { L = { x: p.x, y: p.y, z: p.z, yaw, out }; hear = f; };
 const D = p => Math.hypot(p.x - L.x, p.y - L.y, p.z - L.z), panOf = q => { const dx = q.x - L.x, dz = q.z - L.z, d = Math.hypot(dx, dz); return d < .5 ? 0 : Math.max(-.88, Math.min(.88, (dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw)) / d)); };
 function route(pos) { const h = D(pos) < 1.2 || !hear ? { d: D(pos), muf: 0, at: pos } : hear(pos); return { g: 1 / (1 + h.d * .15 + h.d * h.d * .0065) * (1 - h.muf * .4), f: Math.min(18000, 15500 * Math.pow(1 - h.muf * .93, 1.9) / (1 + h.d * .03) + 240), pan: panOf(h.at) }; }
@@ -74,7 +80,8 @@ const S = {
   gull: [.6, (o, t, x, r) => { for (let i = 0; i < 3; i++) o1(o, t + i * .26, 1500 * r, 950 * r, .07, .2, 'triangle', .04); }], creak: [.7, (o, t, x, r) => { o1(o, t, 230 * r, 320 * r, .05, .5, 'sawtooth', .2); }], drip: [.8, (o, t, x, r) => { o1(o, t, 900 * r, 1900 * r, .16, .045); o1(o, t + .06, 1400 * r, 2300 * r, .06, .04); }],
 };
 export const NAMES = Object.keys(S), MATS = Object.keys(HIT), SURF = Object.keys(FOOT);
-let live = 0; export function play(k, pos, a = 1, x) {
+let live = 0, hold = false; export const only = v => { hold = v; }; // the kill replay silences the live round while it runs
+export function play(k, pos, a = 1, x) { if (hold) return;
   if (!ctx || (!force && ctx.state !== 'running')) return; const s = S[k]; if (!s) { if (!play.w) play.w = {}; if (!play.w[k]) { play.w[k] = 1; console.warn('no sound: ' + k); } return; } if (pos && D(pos) > 65) return; if (live > 46 && !['boom', 'shot', 'collapse'].includes(k)) return; live++; if (!force) setTimeout(() => live--, 260); s[1](out(pos, a, s[0]), ctx.currentTime + .001, x, R());
 }
 // ---- sustained sounds. Call loop() every frame a source is active; it fades out by itself when the calls stop.
@@ -82,7 +89,7 @@ const LOOPS = {
   drone: v => { v.osc('sawtooth', 92, .16); v.osc('square', 184, .05); v.nz(2300, 1.4, .1); }, skiff: v => { v.osc('sawtooth', 120, .13); v.osc('sine', 720, .05); v.nz(3600, 3, .07); }, burn: v => { v.nz(3000, .7, .6); v.nz(480, .6, .5); v.osc('sawtooth', 58, .1); }, bore: v => { v.osc('sawtooth', 118, .26); v.osc('square', 236, .07); v.nz(2500, 1.2, .45); }, damp: v => { v.osc('sine', 74, .34); v.osc('sine', 77.5, .3); v.nz(5200, 2, .025); }, rail: v => { v.osc('sawtooth', 100, .11); v.osc('square', 200, .035); v.nz(6200, 4, .07); }, laser: v => { v.osc('sine', 2150, .035); v.osc('sine', 107, .07); }, servo: v => { v.osc('triangle', 230, .05); }, uplink: v => { v.osc('sine', 146, .16); v.osc('triangle', 440, .05); v.nz(2000, 6, .06); }, smoke: v => { v.nz(3400, .5, .12); }, slide: v => { v.nz(2100, 1.3, .32); }, hush: v => { v.br(160, .5); }, tone: v => { v.br(240, .55); }, wind: v => { v.br(420, 1.1, .35); v.nz(900, 1.6, .05, .5); }, sea: v => { v.br(700, .8, .7); }, gen: v => { v.osc('sawtooth', 48, .26); v.osc('triangle', 96, .2); v.br(300, .7); }, fans: v => { v.nz(620, .7, .2); v.osc('sine', 118, .1); v.osc('sine', 1180, .012); }, boiler: v => { v.br(190, 1.1); v.nz(1500, .5, .05, .6); }, buzz: v => { v.osc('sawtooth', 100, .05); v.osc('sine', 50, .16); }, water: v => { v.nz(1300, .7, .12, .5); v.br(400, .5); }, listen: v => { v.nz(1800, 1, .03); },
 };
 const act = new Map();
-export function loop(id, kind, pos, g = 1, rate = 1) {
+export function loop(id, kind, pos, g = 1, rate = 1) { if (hold) return;
   if (!ctx || (!force && ctx.state !== 'running')) return; const far = pos ? D(pos) : 0; if (far > 34) return; let v = act.get(id); const now = ctx.currentTime;
   if (!v) { if (act.size > 22) return; const G = ctx.createGain(), f = ctx.createBiquadFilter(), p = ctx.createStereoPanner(); G.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 12000; G.connect(f); f.connect(p); p.connect(sfx); v = { G, p, f, n: [], os: [], r: -9 }; const lfo = (t, k) => { if (!k) return; const l = ctx.createOscillator(), q = ctx.createGain(); l.frequency.value = .09 + Math.random() * .12; q.gain.value = t.gain.value * k; l.connect(q); q.connect(t.gain); l.start(); v.n.push(l); }, buf = b => (fr, q, a, k) => { const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), e = ctx.createGain(); s.buffer = b; s.loop = true; fl.type = b === brown ? 'lowpass' : 'bandpass'; fl.frequency.value = fr; fl.Q.value = b === brown ? .5 : q; e.gain.value = b === brown ? q : a; s.connect(fl); fl.connect(e); e.connect(G); lfo(e, b === brown ? a : k); s.start(now, Math.random()); v.n.push(s); }; v.nz = buf(noise); v.br = buf(brown); v.osc = (type, fr, a) => { const s = ctx.createOscillator(), e = ctx.createGain(); s.type = type; s.frequency.value = fr; e.gain.value = a; s.connect(e); e.connect(G); s.start(); v.n.push(s); v.os.push([s, fr]); }; LOOPS[kind](v); act.set(id, v); }
   v.seen = now; if (now - v.r > .1) { v.r = now; const q = pos ? route(pos) : { g: 1, f: 18000, pan: 0 }; v.G.gain.setTargetAtTime(g * q.g, now, .07); v.f.frequency.setTargetAtTime(q.f, now, .07); v.p.pan.setTargetAtTime(q.pan, now, .05); for (const [s, f] of v.os) s.frequency.setTargetAtTime(f * rate, now, .05); }

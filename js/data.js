@@ -14,8 +14,8 @@ export const WEAPONS = {
   pip: { name: 'Pip 9', cls: 'smg', wear: 16, dmg: 30, rpm: 920, mag: 32, res: 160, reload: 2.2, kick: { up: 1.27, first: 1.2, side: [0, .1, -.1], rnd: [.34, .95], feel: 'Low climb, nervous side-to-side jitter' }, spread: .035, ads: 0.28, fall: [16, 30, .5], hole: .05, snd: [1.35, .7] },
   marlow: { name: 'Marlow C', cls: 'smg', wear: 19, dmg: 36, rpm: 720, mag: 30, res: 150, reload: 2.4, kick: { up: 1.62, first: 1.2, side: [-.25, -.42, -.5, -.55, -.55, -.5], rnd: [.2, .14], feel: 'Smooth, steady drift to the left' }, spread: .035, ads: 0.3, fall: [18, 32, .55], hole: .05, snd: [1.2, .75] },
   vesper: { name: 'Vesper SD', cls: 'smg', wear: 17, dmg: 33, rpm: 800, mag: 30, res: 150, reload: 2.3, kick: { up: 1.14, first: 1.1, side: [0, 0, .05, 0, -.05, 0, 0, -.7, -1.2, -1.3, -.9, .4, 1.1, 1.3, .9], rnd: [.2, .18], feel: 'Straight for seven rounds, then breaks left' }, spread: .035, ads: 0.3, fall: [16, 28, .5], hole: .05, quiet: 1, snd: [1.2, .3] },
-  gale: { name: 'Gale 12', cls: 'sg', wear: 64, dmg: 24, pellets: 9, rpm: 95, mag: 7, res: 35, reload: 3.6, kick: { up: 7, first: 1, side: [1.2, -.9], rnd: [.9, 1.1], back: .5, feel: 'Kicks like a door' }, spread: .062, ads: 0.33, fall: [6, 14, .25], hole: .115, semi: 1, snd: [.6, 1.2] },
-  stub: { name: 'Stub Auto', cls: 'sg', wear: 46, dmg: 17, pellets: 8, rpm: 260, mag: 10, res: 50, reload: 3, kick: { up: 4.6, first: 1, grow: [6, 1.35], side: [1, 1.3, .8], rnd: [.6, .5], back: .25, feel: 'Walks up and right with every shell' }, spread: .065, ads: 0.3, fall: [5, 12, .25], hole: .096, semi: 1, snd: [.7, 1.1] },
+  gale: { name: 'Gale 12', cls: 'sg', wear: 70, dmg: 24, pellets: 9, rpm: 95, mag: 7, res: 35, reload: 3.6, kick: { up: 7, first: 1, side: [1.2, -.9], rnd: [.9, 1.1], back: .5, feel: 'Kicks like a door' }, spread: .062, ads: 0.33, fall: [6, 14, .25], hole: .122, semi: 1, snd: [.6, 1.2] },
+  stub: { name: 'Stub Auto', cls: 'sg', wear: 66, dmg: 17, pellets: 8, rpm: 260, mag: 10, res: 50, reload: 3, kick: { up: 4.6, first: 1, grow: [6, 1.35], side: [1, 1.3, .8], rnd: [.6, .5], back: .25, feel: 'Walks up and right with every shell' }, spread: .065, ads: 0.3, fall: [5, 12, .25], hole: .112, semi: 1, snd: [.7, 1.1] },
   penny: { name: 'Penny .45', cls: 'pistol', wear: 22, dmg: 48, rpm: 400, mag: 12, res: 48, reload: 1.7, kick: { up: 3.3, first: 1, side: [-.5, .8, -.3], rnd: [.4, .45], back: .4, feel: 'Sharp snap, slow to settle' }, spread: .03, ads: 0.2, fall: [12, 24, .5], hole: .05, semi: 1, snd: [1.3, .7] },
   tern: { name: 'Tern 9', cls: 'pistol', wear: 16, dmg: 38, rpm: 500, mag: 17, res: 68, reload: 1.6, kick: { up: 2.2, first: 1, side: [.25, -.3], rnd: [.35, .4], back: .3, feel: 'Light and quick' }, spread: .026, ads: 0.18, fall: [12, 24, .5], hole: .05, semi: 1, snd: [1.5, .6] },
 };
@@ -69,11 +69,12 @@ export const OPS = [
   o('toll', DEF, 'TOLL', 'Kasia Bielik', 3, ['pip', 'gale'], ['shield', 'satchel'], { id: 'bell', name: 'Tolling Mine', n: 3, mode: 'throw', desc: 'Sticky concussion mine. Leaves attackers dizzy and slow.' }, { a: 0x57b06a, b: 0x2a2f38, head: 'hood' }, 'Bell-founder’s daughter. Rings ears.'),
 ];
 // Match rules a host can change, and the ready-made sets. half: sides swap after toWin - 1 rounds, then every round in overtime.
-export const STD = { toWin: 4, pick: 30, prep: 45, action: 180, plant: 7, fuse: 45, ff: 100, rff: false, dmg: 100, hs: false, swap: 'half', reveal: false, bans: 0 };
+export const STD = { toWin: 4, pick: 30, prep: 45, action: 180, plant: 7, fuse: 45, ff: 100, rff: false, dmg: 100, hs: false, swap: 'half', reveal: false, bans: 0, replay: true };
+export const POOL = 10; // reinforcements shared by the whole defending team
 export const PRESETS = {
   std: ['Standard', STD], quick: ['Quick', { ...STD, toWin: 3, pick: 20, prep: 30, action: 150, plant: 5, fuse: 40, ff: 0 }],
-  duel: ['Duel, no bots', { ...STD, pick: 20, prep: 20, action: 120, plant: 5, fuse: 30, swap: 'each', b0: 0, b1: 0, mates: 0, foes: 1 }], head: ['Headshots only', { ...STD, hs: true }] };
-export const GNAME = { ...Object.fromEntries(OPS.map(x => [x.gad.id, x.gad.name])), ...Object.fromEntries(Object.entries(SECOND).map(([k, v]) => [k, v.name])), drone: 'Drone', zdrone: 'Arc Skiff', cam: 'Station camera' };
+  comp: ['Competitive', { ...STD, bans: 1 }], duel: ['Duel, no bots', { ...STD, pick: 20, prep: 20, action: 120, plant: 5, fuse: 30, swap: 'each', b0: 0, b1: 0, mates: 0, foes: 1 }], head: ['Headshots only', { ...STD, hs: true }] };
+export const GNAME = { ...Object.fromEntries(OPS.map(x => [x.gad.id, x.gad.name])), ...Object.fromEntries(Object.entries(SECOND).map(([k, v]) => [k, v.name])), drone: 'Drone', zdrone: 'Arc Skiff', cam: 'Station camera', ext: 'Fire extinguisher', gas: 'Gas bottle' };
 // The message wheel: [text, does it point at a spot]. The second and fourth differ by side.
 export const SAYS = [['Enemy here', 1], [['Breach here', 'Reinforce here'], 1], ['Watch this', 1], [['Going in here', 'Holding here'], 1], ['Need help here', 1], ['Wait', 0], ['Thanks', 0], ['Nice one', 0]];
 export const say = (n, team) => { const q = SAYS[n]; return q ? Array.isArray(q[0]) ? q[0][team] : q[0] : ''; };
