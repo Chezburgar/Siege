@@ -1,9 +1,10 @@
 // Collision, ray casts and cell-based destruction. No DOM or three.js here, so the host simulation can run anywhere.
-import { buildMap, BOUNDS, LV, NL, STAIRS, FACADES, insideXZ } from './map.js';
+import { buildMap, BOUNDS, LV, NL, STAIRS, FACADES, insideXZ, insideAt } from './map.js';
 import { EYE, HGT, STAND, CROUCH, PRONE } from './data.js';
 const CS = 2, GX = Math.ceil((BOUNDS.x1 - BOUNDS.x0 + 4) / CS), GZ = Math.ceil((BOUNDS.z1 - BOUNDS.z0 + 4) / CS), OX = BOUNDS.x0 - 2, OZ = BOUNDS.z0 - 2;
 export const EMPTY = 0, SOLID = 1, STUD = 2, GLASS = 3, METAL = 4;
-export const WEAR = { soft: 100, barr: 62, floor: 240 }, PORT = { a: .7, b: .41 };
+export const WEAR = { soft: 100, barr: 62, floor: 240 }, HATCH = 820, PORT = { a: .7, b: .41 };
+const jag = (i, j, k) => { let h = Math.imul(i + 1, 73856093) ^ Math.imul(j + 1, 19349663) ^ Math.imul(k + 1, 83492791); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; }; // same raggedness on every peer
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const wrap = a => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
 export const dirOf = (yaw, pitch) => { const c = Math.cos(pitch); return [-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c]; };
@@ -12,7 +13,7 @@ export const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export class World {
   constructor() {
     const m = buildMap(); this.map = m; this.boxes = m.boxes; this.panels = m.panels; this.openings = m.openings; this.nextBox = m.boxes.length;
-    this.cells = Array.from({ length: GX * GZ }, () => ({ b: [], p: [] })); this.onPanel = null; this.stamp = 0;
+    this.cells = Array.from({ length: GX * GZ }, () => ({ b: [], p: [] })); this.onPanel = null; this.stamp = 0; this.ver = 0;
     this.boxes.forEach((b, i) => { b.id = i; if (!b.nocol) this.insert(b, 'b'); });
     for (const p of this.panels) {
       const h = p.t / 2;
@@ -22,15 +23,19 @@ export class World {
       p.nu = Math.max(1, Math.round((p.u1 - p.u0) / p.cell)); p.nv = Math.max(1, Math.round((p.v1 - p.v0) / p.cell)); p.cu = (p.u1 - p.u0) / p.nu; p.cv = (p.v1 - p.v0) / p.nv;
       p.m = new Uint8Array(p.nu * p.nv); p.d = new Uint8Array(p.nu * p.nv); this.insert(p, 'p');
     }
+    // walls are built from several panels; neighbours hold each other up, so link them into runs
+    for (const p of this.panels) if (p.kind === 'soft') p.nr = this.panels.find(q => q !== p && q.kind === 'soft' && q.axis === p.axis && q.lv === p.lv && Math.abs(q.c - p.c) < .01 && Math.abs(q.u0 - p.u1) < .01 && q.nv === p.nv) || null;
+    for (const p of this.panels) if (p.kind === 'soft') { if (this.panels.some(q => q.nr === p)) continue; const run = []; for (let q = p; q; q = q.nr) run.push(q); for (const q of run) q.run = run; } else p.run = [p];
     this.reset();
   }
   reset() { for (const p of this.panels) { p.reinf = 0; p.hot = 0; p.hp = 3; this.fill(p, p.empty ? EMPTY : SOLID); } for (const b of this.boxes.filter(b => b.dyn)) this.removeBox(b.id); }
   fill(p, v) {
-    p.m.fill(v); p.d.fill(0); p.up = v !== EMPTY; p.hp = 3; p.cr = null; p.clr = 0; p.gs = 0;
+    p.m.fill(v); p.d.fill(0); p.up = v !== EMPTY; p.hp = 3; p.wr = 0; p.cr = null; p.clr = 0; p.gs = 0;
     if (v === SOLID && p.kind === 'soft') for (let i = 0; i < p.nu; i++) if (i % 6 === 0) for (let j = 0; j < p.nv; j++) p.m[j * p.nu + i] = STUD;
     if (v === SOLID && p.kind === 'floor') for (let i = 0; i < p.nu; i++) if (i % 3 === 0) for (let j = 0; j < p.nv; j++) p.m[j * p.nu + i] = STUD;
-    p.touched = 0; this.onPanel && this.onPanel(p);
+    p.touched = 0; this.changed(p);
   }
+  changed(p) { this.ver++; this.onPanel && this.onPanel(p); }
   insert(o, k) { this.eachCell(o, c => { c[k].push(o); }); }
   eachCell(o, f) { const a = clamp(Math.floor((o.x0 - OX) / CS), 0, GX - 1), b = clamp(Math.floor((o.x1 - OX) / CS), 0, GX - 1), c = clamp(Math.floor((o.z0 - OZ) / CS), 0, GZ - 1), d = clamp(Math.floor((o.z1 - OZ) / CS), 0, GZ - 1); for (let z = c; z <= d; z++) for (let x = a; x <= b; x++) if (f(this.cells[z * GX + x])) return true; return false; }
   addBox(b) { b.dyn = 1; b.id = b.id ?? this.nextBox++; this.boxes.push(b); this.insert(b, 'b'); return b; }
@@ -81,17 +86,45 @@ export class World {
   los(a, b, sight = true) { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz); if (d < .05) return true; return !this.ray(a.x, a.y, a.z, dx / d, dy / d, dz / d, d - .05, { sight }); }
   // Bullets only wear a surface down. A cell opens after repeated hits, so one round leaves a mark and not a window.
   wear(p, u, v, r, amt) {
-    if (!p.up || p.reinf || p.kind === 'hatch') return 0; const lim = WEAR[p.kind], ci = Math.floor((u - p.u0) / p.cu), cj = Math.floor((v - p.v0) / p.cv); let n = 0, st = 0;
+    if (p.kind === 'hatch') return this.bash(p, amt); if (!p.up || p.reinf) return 0; const lim = WEAR[p.kind], ci = Math.floor((u - p.u0) / p.cu), cj = Math.floor((v - p.v0) / p.cv); let n = 0, st = 0;
     for (let j = Math.max(0, cj - 1); j <= Math.min(p.nv - 1, cj + 1); j++) for (let i = Math.max(0, ci - 1); i <= Math.min(p.nu - 1, ci + 1); i++) {
       const k = j * p.nu + i, c = p.m[k]; if (!c || c === GLASS || (c === STUD && p.kind === 'floor')) continue; const home = i === ci && j === cj, was = p.d[k], q = Math.min(255, was + Math.round((home ? amt : amt * .4) * (c === STUD ? .3 : 1))); p.d[k] = q;
       if (q >= lim) { p.m[k] = EMPTY; n++; } else if (was < lim * .45 && q >= lim * .45) st = 1;
     }
-    if (n) { p.touched = 1; if (!p.m.some(c => c)) p.up = false; } if (n || st) this.onPanel && this.onPanel(p); return n;
+    if (n) { p.touched = 1; if (!p.m.some(c => c)) p.up = false; } if (n || st) this.changed(p); return n;
   }
-  // Remove cells within radius r of (u,v). power 1 bullets (wear), 1.5 fists, 2 explosives/ram, 3 hard breach. Deterministic so peers stay in sync.
+  // Trapdoors take a fixed amount of punishment from anything, then the whole leaf drops
+  bash(p, amt) { if (!p.up || p.reinf) return 0; p.wr += amt; if (p.wr < HATCH) return 0; this.fill(p, EMPTY); return 99; }
+  // Buckshot: every pellet knocks out a ragged hole, narrower with distance, and bruises what is left around it. Studs need several.
+  punch(p, u, v, r, amt) {
+    if (p.kind === 'hatch') return this.bash(p, amt); if (!p.up || p.reinf) return 0; if (p.kind === 'floor') return this.wear(p, u, v, r, amt * 2.6);
+    const wide = p.kind === 'barr' ? 2.3 : 1, R = r * 1.9, lim = WEAR[p.kind], ci = Math.floor((u - p.u0) / p.cu), cj = Math.floor((v - p.v0) / p.cv), ri = Math.ceil(R * wide / p.cu), rj = Math.ceil(R / p.cv), sd = p.id * 31 + ci * 7 + cj; let n = 0;
+    for (let j = Math.max(0, cj - rj); j <= Math.min(p.nv - 1, cj + rj); j++) for (let i = Math.max(0, ci - ri); i <= Math.min(p.nu - 1, ci + ri); i++) {
+      const k = j * p.nu + i, c = p.m[k]; if (!c || c === GLASS) continue; const home = i === ci && j === cj, e = Math.hypot((p.u0 + (i + .5) * p.cu - u) / wide, p.v0 + (j + .5) * p.cv - v) / r + (jag(i, j, sd) - .5) * .55; if (!home && e > 1.9) continue;
+      if (c === STUD) { p.d[k] = Math.min(255, p.d[k] + Math.round(amt * (home ? 1 : e < 1 ? .55 : .15))); if (p.d[k] >= 100) { p.m[k] = EMPTY; n++; } continue; }
+      if (home ? amt > 14 : e < 1) { p.m[k] = EMPTY; n++; continue; } p.d[k] = Math.min(255, p.d[k] + Math.round(amt * (home ? 1.6 : e < 1.5 ? .85 : .45))); if (p.d[k] >= lim) { p.m[k] = EMPTY; n++; }
+    }
+    p.touched = 1; if (p.kind === 'barr') { let left = 0; for (const c of p.m) if (c) left++; if (left < p.m.length * .56) p.m.fill(EMPTY); } if (!p.m.some(c => c)) p.up = false; this.changed(p); return n;
+  }
+  // Whatever is no longer tied to floor, ceiling or frame falls out. Barricades hang from their two side posts.
+  settle(p) {
+    if (p.reinf || !p.up || (p.kind !== 'soft' && p.kind !== 'barr')) return; const run = p.run, barr = p.kind === 'barr', nv = p.nv, off = []; let N = 0; for (const q of run) { off.push(N); N += q.nu; }
+    const S = new Uint8Array(N * nv), st = []; run.forEach((q, a) => { if (q.up) for (let j = 0; j < nv; j++) for (let i = 0; i < q.nu; i++) S[j * N + off[a] + i] = q.m[j * q.nu + i] ? (q.m[j * q.nu + i] === GLASS || q.reinf ? 2 : 1) : 0; });
+    // a bare stud that has been cut through snaps off at its remaining end
+    if (!barr) for (let i = 1; i < N - 1; i++) for (let j = 0; j < nv; j++) { const bare = q => S[q * N + i] === 1 && !S[q * N + i - 1] && !S[q * N + i + 1]; if (!bare(j)) continue; let e = j; while (e + 1 < nv && bare(e + 1)) e++; const lo = j > 0 && S[(j - 1) * N + i], hi = e < nv - 1 && S[(e + 1) * N + i], cutLo = j > 0 && !lo, cutHi = e < nv - 1 && !hi; if ((cutLo || cutHi) && e - j > 1) for (let q = j; q <= e; q++) S[q * N + i] = 3; j = e; }
+    const loose = []; for (let k = 0; k < S.length; k++) if (S[k] === 3) S[k] = 1, loose.push(k);
+    const cut = new Set(loose), hit = k => { if (S[k] && S[k] < 9 && !cut.has(k)) { S[k] = 9; st.push(k); } }; for (let j = 0; j < nv; j++) for (let i = 0; i < N; i++) { const k = j * N + i; if (S[k] === 2 || i === 0 || i === N - 1 || (!barr && (j === 0 || j === nv - 1))) hit(k); }
+    const flood = () => { while (st.length) { const k = st.pop(), i = k % N; if (i) hit(k - 1); if (i < N - 1) hit(k + 1); if (k >= N) hit(k - N); if (k < N * (nv - 1)) hit(k + N); } }; flood();
+    for (let k0 = 0; k0 < S.length; k0++) if (S[k0] === 1) { // a loose piece: take it out as one chunk
+      let c = 0, a0 = 1e9, a1 = 0, b0 = 1e9, b1 = 0; const q0 = [k0]; S[k0] = 8; while (q0.length) { const k = q0.pop(), i = k % N, j = (k - i) / N; let a = run.length - 1; while (off[a] > i) a--; const q = run[a]; q.m[j * q.nu + i - off[a]] = EMPTY; q.touched = 1; q.loose = 1; c++; const u = q.u0 + (i - off[a] + .5) * q.cu, v = q.v0 + (j + .5) * q.cv; a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v); for (const [m, ok] of [[k - 1, i > 0], [k + 1, i < N - 1], [k - N, j > 0], [k + N, j < nv - 1]]) if (ok && S[m] === 1) { S[m] = 8; q0.push(m); } }
+      this.onFall && this.onFall(p, { u0: a0 - p.cu / 2, u1: a1 + p.cu / 2, v0: b0 - p.cv / 2, v1: b1 + p.cv / 2, n: c });
+    }
+    for (const q of run) if (q.loose) { q.loose = 0; if (!q.m.some(c => c)) q.up = false; this.changed(q); }
+  }
+  // Remove cells within radius r of (u,v). power 1 bullets (wear), 1.2 buckshot, 1.5 fists, 2 explosives/ram, 3 hard breach. Deterministic so peers stay in sync.
   carve(p, u, v, r, power, square) {
-    if (power === 1) return this.wear(p, u, v, r, square || 25); if (!p.up) return 0; if (p.reinf && power < 3) return 0;
-    if (p.kind === 'hatch') { if (power < 2) return 0; this.fill(p, EMPTY); return 99; }
+    if (power === 1) return this.wear(p, u, v, r, square || 25); if (power === 1.2) return this.punch(p, u, v, r, square); if (!p.up) return 0; if (p.reinf && power < 3) return 0;
+    if (p.kind === 'hatch') { if (power < 2) return this.bash(p, 210); this.fill(p, EMPTY); return 99; }
     let n = 0; const i0 = clamp(Math.floor((u - r - p.u0) / p.cu), 0, p.nu - 1), i1 = clamp(Math.floor((u + r - p.u0) / p.cu), 0, p.nu - 1), j0 = clamp(Math.floor((v - r - p.v0) / p.cv), 0, p.nv - 1), j1 = clamp(Math.floor((v + r - p.v0) / p.cv), 0, p.nv - 1);
     const home = clamp(Math.floor((v - p.v0) / p.cv), 0, p.nv - 1) * p.nu + clamp(Math.floor((u - p.u0) / p.cu), 0, p.nu - 1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -99,12 +132,12 @@ export class World {
       const du = p.u0 + (i + .5) * p.cu - u, dv = p.v0 + (j + .5) * p.cv - v, e = square ? Math.max(Math.abs(du), Math.abs(dv)) : Math.hypot(du, dv) - ((i * 7 + j * 13) % 5) * .02 * (power > 1 ? 1 : 0);
       if (e <= r || k === home) { p.m[k] = EMPTY; n++; }
     }
-    if (n) { p.touched = 1; if (p.kind === 'barr' && power > 1) { let left = 0; for (const c of p.m) if (c) left++; if (left < p.m.length * .35) p.m.fill(EMPTY); } if (!p.m.some(c => c)) p.up = false; this.onPanel && this.onPanel(p); }
+    if (n) { p.touched = 1; if (p.kind === 'barr' && power > 1) { let left = 0; for (const c of p.m) if (c) left++; if (left < p.m.length * .35) p.m.fill(EMPTY); } if (!p.m.some(c => c)) p.up = false; this.changed(p); }
     return n;
   }
-  glass(p, u, v, side) { for (let j = 0; j < p.nv; j++) for (let i = 0; i < p.nu; i++) { const du = Math.abs(p.u0 + (i + .5) * p.cu - u), dv = Math.abs(p.v0 + (j + .5) * p.cv - v); if (du < PORT.a && dv < PORT.b) p.m[j * p.nu + i] = GLASS; } p.up = true; p.gs = side; p.gu = u; p.gv = v; p.cr = []; p.clr = 0; this.onPanel && this.onPanel(p); }
+  glass(p, u, v, side) { for (let j = 0; j < p.nv; j++) for (let i = 0; i < p.nu; i++) { const du = Math.abs(p.u0 + (i + .5) * p.cu - u), dv = Math.abs(p.v0 + (j + .5) * p.cv - v); if (du < PORT.a && dv < PORT.b) p.m[j * p.nu + i] = GLASS; } p.up = true; p.gs = side; p.gu = u; p.gv = v; p.cr = []; p.clr = 0; this.changed(p); }
   crack(p, u, v, k) { if (!p.cr) return; p.cr.push([u, v, k]); if (p.cr.length > 40) p.cr.shift(); p.clr += k; this.onCrack && this.onCrack(p); }
-  unglass(p) { for (let k = 0; k < p.m.length; k++) if (p.m[k] === GLASS) p.m[k] = EMPTY; p.touched = 1; p.cr = null; p.clr = 0; this.onPanel && this.onPanel(p); }
+  unglass(p) { for (let k = 0; k < p.m.length; k++) if (p.m[k] === GLASS) p.m[k] = EMPTY; p.touched = 1; p.cr = null; p.clr = 0; this.changed(p); }
   // Sphere of destruction through every panel it touches
   blastPanels(x, y, z, r, power, out) { const q = { x0: x - r, x1: x + r, z0: z - r, z1: z + r }, seen = new Set(); this.eachCell(q, c => { for (const p of c.p) { if (seen.has(p) || !p.up) continue; seen.add(p); const [u, v] = this.uv(p, x, y, z), d = Math.abs((p.axis === 'x' ? x : p.axis === 'z' ? z : y) - p.c); if (d < r && u > p.u0 - r && u < p.u1 + r && v > p.v0 - r && v < p.v1 + r) out.push([p.id, +u.toFixed(2), +v.toFixed(2), +Math.sqrt(r * r - d * d).toFixed(2), power]); } }); }
 }
@@ -155,7 +188,7 @@ export function rappelSide(p) {
   return FACADES.findIndex(f => { const u = f.axis === 'x' ? p.z : p.x, out = ((f.axis === 'x' ? p.x : p.z) - f.c) * f.s; if (u < f.a + .4 || u > f.b - .4) return false; return p.y < f.top - .4 ? p.y > f.base - .3 && out > 0 && out < 1.3 : p.y < f.top + .6 && out < 0 && out > -.95; });
 }
 export function startRappel(w, p) {
-  const k = rappelSide(p); if (k < 0) return false; const f = FACADES[k], roof = p.y > f.top - .4, y = roof ? f.top - .9 : Math.max(p.y, f.base) + .4, x = f.axis === 'x' ? f.c + f.s * OFF : p.x, z = f.axis === 'x' ? p.z : f.c + f.s * OFF; if (!w.bodyFree(x, y, z, HGT[1])) return false;
+  const k = rappelSide(p); if (k < 0) return false; const f = FACADES[k], roof = p.y > f.top - .4, y = roof ? f.top - .9 : Math.max(p.y, f.base) + .4, x = f.axis === 'x' ? f.c + f.s * OFF : p.x, z = f.axis === 'x' ? p.z : f.c + f.s * OFF; if (!w.bodyFree(x, y, z, HGT[1]) || !roof && !w.bodyFree(x, Math.min(y + 1.7, f.top - .5), z, HGT[1])) return false; // no rope behind a staircase
   p.rappel = { k }; p.stance = 0; p.lean = 0; p.x = x; p.y = y; p.z = z; p.vx = p.vy = p.vz = 0; return true;
 }
 function moveRappel(w, p, i, dt) {
@@ -179,7 +212,7 @@ export class Nav {
     for (const o of w.openings) if (o.panel >= 0 && o.kind !== 'win') this.cells(o.axis === 'x' ? o.c - .35 : o.u0, o.axis === 'x' ? o.u0 : o.c - .35, o.axis === 'x' ? o.c + .35 : o.u1, o.axis === 'x' ? o.u1 : o.c + .35, o.lv, k => { this.barr[k] = o.panel; });
     for (const s of STAIRS) { const dir = Math.sign(s.hi - s.lo), zc = (s.z0 + s.z1) / 2, a = this.near(s.lo - dir * .45, LV[s.lv], zc), b = this.near(s.hi + dir * .45, LV[s.lv + 1], zc); if (a < 0 || b < 0) continue; for (const [m, n] of [[a, b], [b, a]]) { if (!this.links.has(m)) this.links.set(m, []); this.links.get(m).push(n); } }
   }
-  test(k, x, z, y) { const w = this.w; this.out[k] = insideXZ(x, z) && y < 6 ? 0 : 1; this.ok[k] = !w.blocked(x - .24, y + .06, z - .24, x + .24, y + 1.7, z + .24, 'nav') && w.blocked(x - .1, y - .15, z - .1, x + .1, y - .02, z + .1) ? 1 : 0; }
+  test(k, x, z, y) { const w = this.w; this.out[k] = insideAt(x, y + 1, z) ? 0 : 1; this.ok[k] = !w.blocked(x - .24, y + .06, z - .24, x + .24, y + 1.7, z + .24, 'nav') && w.blocked(x - .1, y - .15, z - .1, x + .1, y - .02, z + .1) ? 1 : 0; }
   cells(x0, z0, x1, z1, l, f) { const i0 = Math.max(0, Math.floor((x0 - BOUNDS.x0) / NC)), i1 = Math.min(NX - 1, Math.floor((x1 - BOUNDS.x0) / NC)), j0 = Math.max(0, Math.floor((z0 - BOUNDS.z0) / NC)), j1 = Math.min(NZ - 1, Math.floor((z1 - BOUNDS.z0) / NC)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(l * NN + j * NX + i, BOUNDS.x0 + (i + .5) * NC, BOUNDS.z0 + (j + .5) * NC); }
   refresh(o, l) { this.cells(o.x0 - .5, o.z0 - .5, o.x1 + .5, o.z1 + .5, l, (k, x, z) => this.test(k, x, z, LV[l])); }
   list(x0, z0, x1, z1, l) { const r = []; this.cells(x0, z0, x1 - .01, z1 - .01, l, k => { if (this.ok[k]) r.push(this.pos(k)); }); return r; }
@@ -192,7 +225,7 @@ export class Nav {
     const pop = () => { const r = heap[0], k = heap.pop(), f = F.pop(), n = heap.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && F[c + 1] < F[c]) c++; if (F[c] >= f) break; heap[i] = heap[c]; F[i] = F[c]; i = c; } heap[i] = k; F[i] = f; } return r; };
     const hh = k => { const p = this.pos(k); return Math.hypot(p.x - ep.x, p.z - ep.z) + Math.abs(p.y - ep.y) * 1.2; };
     g[s] = 0; seen[s] = tag; from[s] = -1; push(s, hh(s)); let it = 0;
-    while (heap.length && it++ < 70000) {
+    while (heap.length && it++ < 150000) {
       const k = pop(); if (k === e) { const out = []; for (let q = e; q >= 0; q = from[q]) out.push(this.pos(q)); return out.reverse(); }
       const r = k % NN, i = r % NX, j = Math.floor(r / NX), base = k - r, gk = g[k];
       const go = (n, c) => { if (!this.ok[n]) return; const bp = this.barr[n]; if (bp >= 0 && this.w.panels[bp].up) c += softCost; if (inside && this.out[n]) c += 40; const v = gk + c; if (seen[n] === tag && g[n] <= v) return; seen[n] = tag; g[n] = v; from[n] = k; push(n, v + hh(n)); };

@@ -1,9 +1,9 @@
 // AI. Bots use the same body, weapons, interactions and gadgets as humans.
 // Team: shared intel and the round plan. Bot: senses, aim, movement. Positions are scored from the building itself, not hand-placed.
-import { ATK, DEF, WEAPONS, OP, SPEED, USE, PLACED } from './data.js';
-import { SITES, ROOMS, LV, roomAt, insideXZ, FACADES } from './map.js';
+import { ATK, DEF, WEAPONS, OP, SPEED, USE, PLACED, kit } from './data.js';
+import { SITES, ROOMS, LV, roomAt, insideAt, FACADES } from './map.js';
 import { movePlayer, eyeOf, dirOf, clamp, wrap, dist3, tryVault, startRappel, rappelAction, EMPTY } from './world.js';
-import { inSite, interaction } from './sim.js';
+import { inSite, interaction, lens } from './sim.js';
 const rnd = (a, b) => a + Math.random() * (b - a), pickOf = a => a[Math.floor(Math.random() * a.length)], flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const DIFF = [ // react: seconds before the first shot, see: how fast something is noticed, err: aim error (rad), turn: rad/s
   { react: .62, see: 1.7, err: .055, turn: 4.2, head: .06, gap: 1.5, sup: 0 }, { react: .36, see: 2.8, err: .034, turn: 6.5, head: .18, gap: 1, sup: .25 }, { react: .21, see: 4.4, err: .019, turn: 10, head: .38, gap: .7, sup: .45 }];
@@ -33,17 +33,21 @@ export class Team {
   claim(bot, rooms, must) { // best free spot, kept clear of teammates
     const mine = [...this.claims].filter(([i]) => i !== bot.p.i && this.s.players[i].alive).map(([, q]) => q), all = rooms.flatMap(k => this.spots(k, must)).filter(q => !mine.some(m => Math.abs(m.y - q.y) < 1 && flat(m, q) < 2.6)).sort((a, b) => b.score - a.score); if (!all.length) return null; const q = all[Math.floor(Math.random() * Math.min(5, all.length))]; this.claims.set(bot.p.i, q); return q;
   }
-  tick() {
-    const s = this.s; if (this.side !== ATK || s.phase !== 'action') return; if (!this.plan) this.plan = this.attack(); if (this.exec) return;
+  watchCams(dt) { // somebody on defence keeps an eye on the station's cameras
+    const s = this.s; if ((this.camT = (this.camT ?? 6) - dt) > 0) return; this.camT = 1.1; const b = this.bots().find(b => !b.p.alive || b.p.alive && !b.tgt && !b.p.use); if (!b) return;
+    for (const e of s.ents.values()) if ((e.type === 'cam' || e.type === 'eye') && e.team === DEF && e.off < s.t && Math.random() < .12 + (s.opts.diff || 0) * .1) for (const q of s.players) if (q.team === ATK && q.alive && s.t - (q.scanT ?? -9) > 5 && dist3(q.b, e) < 14) { const yaw = Math.atan2(-(q.b.x - e.x), -(q.b.z - e.z)), o = lens(e, yaw); if (s.inView(o, dirOf(yaw, Math.asin(clamp((q.b.y + 1 - o.y) / (dist3(q.b, o) || 1), -1, 1))), q)) { s.spotted(q, b.p, e); return; } }
+  }
+  tick(dt) {
+    const s = this.s; if (this.side === DEF && s.phase === 'action') this.watchCams(dt); if (this.side !== ATK || s.phase !== 'action') return; if (!this.plan) this.plan = this.attack(); if (this.exec) return;
     const b = this.bots().filter(b => b.p.alive && !b.p.down), rdy = b.filter(b => b.stage >= 3 && !b.busyBreach); if (rdy.length && !this.first) this.first = s.t; if ((b.length && rdy.length === b.length) || (this.first && s.t - this.first > 26) || s.left < 78) { this.exec = s.t + rnd(.4, 1.2); }
   }
   attack() { // two groups, two ways in, two doors, one moment
     const s = this.s, S = SITES[s.site], own = [S.ra, S.rb], nav = s.nav, near = (x, y, z) => { const n = nav.near(x, y, z); return n < 0 ? null : nav.pos(n); };
     const doors = own.flatMap(k => this.openings(k)).filter(e => !e.win && !own.includes(e.far)).map(e => ({ ...e, at: near(e.x - e.nx * 1.3, LV[S.lv], e.z - e.nz * 1.3), into: near(e.x + e.nx * 1.4, LV[S.lv], e.z + e.nz * 1.4) })).filter(e => e.at && e.into), len = (a, b) => { const p = nav.path(a, b, { softCost: 2 }); return p ? p.length * .55 : 99; };
-    const ways = s.world.openings.filter(o => o.ext && o.kind === 'door' && o.lv < 3).map(o => { const x = o.axis === 'x' ? o.c : o.u, z = o.axis === 'x' ? o.u : o.c, y = LV[o.lv], k = insideXZ(o.axis === 'x' ? x + .7 : x, o.axis === 'x' ? z : z + .7) ? 1 : -1, X = o.axis === 'x' ? k : 0, Z = o.axis === 'x' ? 0 : k; return { o, out: near(x - X * 1.5, y, z - Z * 1.5), in: near(x + X, y, z + Z) }; }).filter(w => w.out && w.in); for (const w of ways) w.len = len(w.in, { x: S.a[0], y: S.a[1], z: S.a[2] });
+    const ways = s.world.openings.filter(o => o.ext && o.kind === 'door' && o.lv < 3).map(o => { const x = o.axis === 'x' ? o.c : o.u, z = o.axis === 'x' ? o.u : o.c, y = LV[o.lv], k = insideAt(o.axis === 'x' ? x + .7 : x, y + 1, o.axis === 'x' ? z : z + .7) ? 1 : -1, X = o.axis === 'x' ? k : 0, Z = o.axis === 'x' ? 0 : k; return { o, out: near(x - X * 1.5, y, z - Z * 1.5), in: near(x + X, y, z + Z) }; }).filter(w => w.out && w.in); for (const w of ways) w.len = len(w.in, { x: S.a[0], y: S.a[1], z: S.a[2] });
     const bots = this.bots().filter(b => b.p.alive), grp = [[], []]; if (bots.length) { const f = bots[0].p.b; for (const b of bots) grp[flat(b.p.b, f) < 9 ? 0 : 1].push(b); if (!grp[1].length) grp[1] = grp[0].splice(3); } const used = [], G = [];
     grp.forEach((m, g) => { if (!m.length) return; const c = m[0].p.b, way = ways.map(w => ({ w, c: flat(c, w.out) * .8 + w.len + rnd(0, 20) + (used.some(u => flat(u.out, w.out) < 9) ? 22 : 0) })).sort((a, b) => a.c - b.c)[0]; if (!way) return; used.push(way.w); const door = doors.map(d => ({ d, c: len(way.w.in, d.at) + rnd(0, 7) + (G.some(q => q.door.o === d.o) ? 14 : 0) })).sort((a, b) => a.c - b.c)[0]; if (!door) return;
-      const win = g === 1 && S.lv > 0 && Math.random() < .45 ? pickOf(own.flatMap(k => this.openings(k)).filter(e => e.win && e.o.ext)) : null; const q = { way: way.w, door: door.d, win }; G.push(q); m.forEach((b, i) => { b.grp = q; b.slot = i; }); });
+      const win = g === 1 && S.lv > 0 && Math.random() < .45 ? pickOf(own.flatMap(k => this.openings(k)).filter(e => e.win && e.o.ext && FACADES.some(f => f.axis === e.o.axis && Math.abs(f.c - e.o.c) < .1 && e.o.u > f.a && e.o.u < f.b && !f.base))) : null; const q = { way: way.w, door: door.d, win }; G.push(q); m.forEach((b, i) => { b.grp = q; b.slot = i; }); });
     return { doors, G };
   }
   tellHeard(h) { this.noise = h; }
@@ -55,7 +59,7 @@ export class Bot {
   get d() { return DIFF[this.s.opts.diff] || DIFF[1]; }
   c4() { if (this.tgt) return false; for (const e of this.s.ents.values()) if (e.type === 'c4' && e.on === this.p.i) return this.s.t - e.born > 1.5 + this.p.i % 3; return false; } // nobody shooting: get that thing off
   get T() { return this.s.teams[this.p.team]; }
-  get gun() { return WEAPONS[this.p.w ? OP[this.p.op].side : this.p.prim] || WEAPONS.tern; }
+  get gun() { return kit(this.p.w ? OP[this.p.op].side : this.p.prim, this.p.w ? '' : this.p.att) || WEAPONS.tern; }
   know(q) { this.T.report(q, 1); }
   onHurt(a) { if (a.team === this.p.team) return; this.know(a); if (!this.tgt) { this.look = { x: a.b.x, y: a.b.y + 1.3, z: a.b.z, t: this.s.t + 2 }; this.note.set(a.i, .8); if (this.p.hp < 60 && this.s.phase === 'action') this.hide(eyeOf(a.b), 2.5); } }
   hear(src, r, by) { // through the same doorways a player would hear it from
@@ -180,7 +184,7 @@ export class Bot {
     if (B.st === 1) { if (s.t < B.d + .1) return true; B.st = 2; if (G === 'bolt' || G === 'ram' && slot === 'g') { this.breach = null; this.busyBreach = false; return false; } this.go(this.app || this.grp.door.at); return true; } if (this.path && !this.follow(dt, inp, false) && B.t < 18) return true; s.detonate(p.i); this.breach = null; this.busyBreach = false; return true;
   }
   window(dt, inp) { // come in through a window: rope up, break the boards, swing in
-    const { s, p } = this, b = p.b, R = this.rap; if (b.vault) return; if (!R) { inp.f = -1; return; } const o = R.o, W0 = s.world, q = W0.panels[o.panel], f = FACADES.find(f => f.axis === o.axis && f.c === o.c && o.u > f.a && o.u < f.b), T = this.T; R.t = (R.t || 0) + dt; if (!f || R.t > 65) { this.rap = 0; b.rappel = null; this.stage = 2; this.app = this.near(this.grp.door.at, 1.5); this.go(this.app); return; }
+    const { s, p } = this, b = p.b, R = this.rap; if (b.vault) return; if (!R) { inp.f = -1; return; } const o = R.o, W0 = s.world, q = W0.panels[o.panel], f = FACADES.find(f => f.axis === o.axis && Math.abs(f.c - o.c) < .1 && o.u > f.a && o.u < f.b && !f.base), T = this.T; R.t = (R.t || 0) + dt; if (!f || R.t > 65) { this.rap = 0; b.rappel = null; this.stage = 2; this.app = this.near(this.grp.door.at, 1.5); this.go(this.app); return; }
     const X = f.axis === 'x' ? f.s : 0, Z = f.axis === 'x' ? 0 : f.s, mid = { x: f.axis === 'x' ? f.c : o.u, y: o.y0 + .6, z: f.axis === 'x' ? o.u : f.c }, foot = { x: mid.x + X * .85, y: 0, z: mid.z + Z * .85 }; this.lockLook = 1; this.aim = mid;
     if (R.st === 0) { if (!R.go) { R.go = 1; this.go(foot); } if (this.path && !this.follow(dt, inp, true)) { this.aim = null; this.lockLook = 0; return; } this.path = null; const dx = foot.x - b.x, dz = foot.z - b.z, l = Math.hypot(dx, dz); if (l > .25 && R.t < 50) { this.walk(inp, dx / l, dz / l); return; } if (o.lv > 1) { if (!startRappel(W0, b)) { R.t = 99; return; } s.emit({ e: 'rap', i: p.i, k: 'on' }); } R.st = 1; return; }
     if (R.st === 1) { if (o.lv > 1) { const dy = o.y0 - .2 - b.y; inp.f = Math.abs(dy) > .12 ? Math.sign(dy) : 0; if (inp.f) return; } if (!T.exec || s.t < T.exec) { p.ads = 1; return; } if (q.up) { if (!(p.busy > s.t)) s.melee(p.i); return; } const ok = o.lv > 1 ? rappelAction(W0, b) : tryVault(W0, b); if (ok) { s.emit({ e: 'rap', i: p.i, k: 'in' }); this.rap = 0; this.stage = 4; this.path = null; } else if ((R.f = (R.f || 0) + dt) > 3) R.t = 99; }
@@ -191,7 +195,7 @@ export class Bot {
   // ---- preparation drone: get to the site, look around, hop when something is in the way
   drone(dt) {
     const { s, p } = this, e = [...s.ents.values()].find(x => x.type === 'drone' && x.owner === p.i); if (!e) return; if (this.dp === undefined) { this.dp = s.nav.path(e, this.near(this.sitePt(p.i % 2), 4), { softCost: .5 }); this.di = 0; this.ds = 0; } const P = this.dp; e.ai = {}; if (!P || this.di >= P.length) { e.yaw += dt * .9; if ((this.dw = (this.dw || 0) + dt) > 4) { this.dw = 0; this.dp = undefined; } } else { const n = P[this.di], dx = n.x - e.x, dz = n.z - e.z; if (Math.hypot(dx, dz) < .35) { this.di++; this.ds = 0; } e.yaw = wrap(e.yaw + clamp(wrap(Math.atan2(-dx, -dz) - e.yaw), -7 * dt, 7 * dt)); this.ds += dt; e.ai = { f: .85, jump: this.ds > .8 }; if (this.ds > .8) this.ds = .1; this.dl = (this.dl || 0) + dt; if (this.dl > 14) { this.dl = 0; this.dp = undefined; } }
-    if ((this.dpT = (this.dpT || 0) - dt) < 0) { this.dpT = .5; for (const q of s.players) if (q.team === DEF && q.alive && q.quiet < s.t && Math.random() < .3 && dist3(q.b, e) < 11 && s.world.los({ x: e.x, y: e.y + .1, z: e.z }, eyeOf(q.b))) s.mark(q, ATK, 1.5); }
+    if ((this.dpT = (this.dpT || 0) - dt) < 0) { this.dpT = .5; for (const q of s.players) if (q.team === DEF && q.alive && q.quiet < s.t && s.t - (q.scanT ?? -9) > 3.5 && Math.random() < .3 && dist3(q.b, e) < 11 && !s.jammed(e) && s.world.los({ x: e.x, y: e.y + .1, z: e.z }, eyeOf(q.b))) s.spotted(q, p, e); }
   }
 }
 const offSeg = (b, o, n) => { const x = n.x - o.x, z = n.z - o.z, t = clamp(((b.x - o.x) * x + (b.z - o.z) * z) / (x * x + z * z || 1), 0, 1); return Math.hypot(o.x + x * t - b.x, o.z + z * t - b.z); };
