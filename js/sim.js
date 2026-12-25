@@ -284,7 +284,7 @@ export class Sim {
     if (this.phase === 'over') return;
     if (this.phase === 'prep' && this.left <= 0) { const l = this.players.filter(p => p.team === ATK && p.alive), h = l.filter(p => !p.bot), c = (h.length ? h : l)[Math.floor(Math.random() * (h.length || l.length))]; this.uplink = c ? { carrier: c.i, planted: false } : null; this.upl(); this.setPhase('action', this.opts.action); }
     if (this.later.length) { const due = this.later.filter(q => q.t <= T); this.later = this.later.filter(q => q.t > T); for (const q of due) q.f(); }
-    for (const t of this.teams) t.tick(dt); for (const b of this.brains.values()) b.tick(dt);
+    for (const t of this.teams) t.tick(dt); for (const b of this.brains.values()) try { b.tick(dt); } catch (e) { if (!this.botErr) console.error('bot', e); this.botErr = (this.botErr || 0) + 1; } // one confused bot must not stop the match
     for (const p of this.players) {
       if (!p.alive) continue; p.hist.push({ t: T, x: p.b.x, y: p.b.y, z: p.b.z, h: p.b.h, yaw: p.b.yaw, stance: p.b.stance, lean: p.b.lean }); if (p.hist.length > 20) p.hist.shift();
       if (p.down) { const helped = this.players.some(q => q.act && q.act.k === 'revive' && q.act.id === p.i); if (!helped) { p.hp -= dt * (p.b.moving > .2 ? 1.6 : 1); if (p.hp <= 0) this.kill(p, p.downBy, {}); } p.b.stance = 2; continue; }
