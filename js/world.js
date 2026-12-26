@@ -199,9 +199,14 @@ function nextFace(k, hi, y) {
 function moveRappel(w, p, i, dt) {
   const R = p.rappel, f = FACADES[R.k], [nx] = nrm(f), sp = i.sprint ? 2.3 : 1.4; p.h += ((R.inv ? .3 : EYE[1]) - p.h) * Math.min(1, dt * 8); p.lean += ((i.lean || 0) - p.lean) * Math.min(1, dt * 9); p.sprint = 0;
   if (R.c) { const c = R.c, was = c.t, t = c.t = Math.min(1, c.t + dt / .6), q = 1 - t; p.yaw = wrap(p.yaw + c.dy * (t * t * (3 - 2 * t) - was * was * (3 - 2 * was))); p.x = q * q * c.x0 + 2 * q * t * c.xm + t * t * c.x1; p.z = q * q * c.z0 + 2 * q * t * c.zm + t * t * c.z1; p.moving = 2; p.step += 2 * dt; if (t >= 1) { R.k = c.j; R.c = null; } return; }
-  const side = (i.s || 0) * (nx ? -Math.sin(p.yaw) : Math.cos(p.yaw)), ox = p.x, oy = p.y, oz = p.z, u0 = nx ? p.z : p.x, raw = u0 + side * sp * dt, L = nextFace(R.k, false, p.y), H = nextFace(R.k, true, p.y), N = side > .3 && raw > f.b - .4 ? H : side < -.3 && raw < f.a + .4 ? L : null;
-  if (N && N.turn) { const g = FACADES[N.j], gx = g.axis === 'x', out = g.c + g.s * OFF, mine = f.c + f.s * OFF, gu = f.s < 0 ? g.a + .4 : g.b - .4, x1 = gx ? out : gu, z1 = gx ? gu : out; if (w.bodyFree(x1, p.y, z1, HGT[1])) { const [a, b] = nrm(f), [c, d] = nrm(g); R.c = { t: 0, j: N.j, dy: wrap(Math.atan2(c, d) - Math.atan2(a, b)), x0: p.x, z0: p.z, xm: gx ? out : mine, zm: gx ? mine : out, x1, z1 }; return; } }
-  const ny = clamp(p.y + (i.f || 0) * sp * dt, f.base, f.top - .5), nu = clamp(raw, Math.min(u0, L && !L.turn ? f.a - .02 : f.a + .4), Math.max(u0, H && !H.turn ? f.b + .02 : f.b - .4));
+  const side = (i.s || 0) * (nx ? -Math.sin(p.yaw) : Math.cos(p.yaw)), ox = p.x, oy = p.y, oz = p.z, u0 = nx ? p.z : p.x, raw = u0 + side * sp * dt, L = nextFace(R.k, false, p.y), H = nextFace(R.k, true, p.y), end = side > .3 ? f.b - raw : side < -.3 ? raw - f.a : 9; let fy = i.f || 0;
+  if (end < .7) {
+    // what waits past this end at height y: the next stretch, a corner with room for a body, or nothing
+    const past = y => { const N = nextFace(R.k, side > 0, y); if (!N) return null; if (!N.turn) { const u = side > 0 ? f.b + .35 : f.a - .35; return w.bodyFree(nx ? p.x : u, y, nx ? u : p.z, HGT[1]) ? N : null; } const g = FACADES[N.j], gx = g.axis === 'x', out = g.c + g.s * OFF, mine = f.c + f.s * OFF, gu = f.s < 0 ? g.a + .4 : g.b - .4, x1 = gx ? out : gu, z1 = gx ? gu : out, [a, b] = nrm(f), [c, d] = nrm(g); return w.bodyFree(x1, y, z1, HGT[1]) ? { t: 0, j: N.j, dy: wrap(Math.atan2(c, d) - Math.atan2(a, b)), x0: p.x, z0: p.z, xm: gx ? out : mine, zm: gx ? mine : out, x1, z1 } : null; };
+    const N = past(p.y); if (N && N.t === 0 && end < .4) { R.c = N; return; }
+    if (!N && !fy) for (let d = .1; d < .75 && !fy; d += .1) fy = p.y + d <= f.top - .5 && past(p.y + d) ? 1 : p.y - d >= f.base && past(p.y - d) ? -1 : 0; // a ledge in the way: drift to the nearest height that lets you by
+  }
+  const ny = clamp(p.y + fy * sp * dt, f.base, f.top - .5), nu = clamp(raw, Math.min(u0, L && !L.turn ? f.a - .02 : f.a + .4), Math.max(u0, H && !H.turn ? f.b + .02 : f.b - .4));
   const x = nx ? p.x : nu, z = nx ? nu : p.z; if (w.bodyFree(x, p.y, z, HGT[1])) { p.x = x; p.z = z; } let low = 0; if (w.bodyFree(p.x, ny, p.z, HGT[1])) p.y = ny; else if (ny < p.y) low = 1; { const u = nx ? p.z : p.x; if (u > f.b && H && !H.turn) R.k = H.j; else if (u < f.a && L && !L.turn) R.k = L.j; }
   p.moving = Math.hypot(p.x - ox, p.y - oy, p.z - oz) / Math.max(dt, 1e-4); p.step += p.moving * dt; if ((p.y <= f.base + .02 || low) && i.f < 0) { p.rappel = null; p.ground = 1; }
 }
