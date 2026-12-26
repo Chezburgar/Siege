@@ -33,9 +33,10 @@ side swaps, operator bans and kill replays. The host can move players between te
 - **Walls** wear out where they are hit. One bullet leaves a mark; it takes about three to six on one spot to open a small hole. A shotgun shell tears a ragged hole up close and does less with distance. Studs hold out longer, and pieces that are no longer attached fall out. Explosives or a ram make a doorway.
 - **Throws** show their arc and where they land while the button is held. Gadgets that are set down show a see-through copy first.
 - **Crosshairs** differ by gun class and open with movement and fire. Settings can force one style, colour and opacity.
-- **Scan (X)** from a drone or camera has to be held on the target. It marks the enemy for the team and reveals which operator it is. On foot, X detonates your charges.
+- **Scan (X)** from a drone or camera has to be held on the target. It pings the spot where the enemy is at that moment and reveals which operator it is. The ping does not follow them; let go and hold again for a new one. On foot, X detonates your charges.
 - **Ping (middle mouse)** marks what you look at. Hold it for a wheel of call-outs.
 - **Recoil** is a pattern per gun (`kick` in `js/data.js`): each climbs, drifts and settles differently, and the loadout screen says how.
+- **Defenders outside** the building for more than 3 seconds are revealed to the attackers until they get back in.
 - **Rappelling** works on every outside wall. Crouch turns you upside down, and moving sideways carries you around outside corners.
 - **Fire extinguishers** burst into foam when shot. **Gas bottles** burn for a moment and then go off.
 - **Second gadgets** include a Bollard Mine that guards your back, a Jolt Cap that knocks out electronics, a Dock Whistle that shrieks when an attacker comes near, and a Bulkhead Camera that is bulletproof from the front.
