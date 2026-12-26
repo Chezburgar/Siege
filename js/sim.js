@@ -6,9 +6,9 @@ import { Acoustics } from './acoustics.js';
 import { Bot, Team } from './bots.js';
 import { proof } from './admin.js';
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
-export const ELECTRONIC = new Set(['drone', 'zdrone', 'eye', 'cam', 'damp', 'inter', 'rail', 'trip', 'bell']);
-export const ENT_R = { drone: .16, zdrone: .16, cam: .15, eye: .1, damp: .16, inter: .17, rail: .16, trip: .13, bell: .13, shard: .14, tangle: .13, wire: 0, c4: 0, breach: .2, lance: .3, drill: .2, bolt: .1, satchel: .14, uplink: 0, ext: .1, gas: .15 };
-const PROP = new Set(['ext', 'gas']), solid = e => e.type === 'gas' ? [.16, 1.05, .15] : e.type === 'ext' ? [-.2, .16, .1] : [.05, .08, ENT_R[e.type]]; // hit shape: bottom, top, radius
+export const ELECTRONIC = new Set(['drone', 'zdrone', 'eye', 'cam', 'bulk', 'squeak', 'damp', 'inter', 'rail', 'trip', 'bell']), CAMS = new Set(['cam', 'eye', 'bulk']);
+export const ENT_R = { drone: .16, zdrone: .16, cam: .15, eye: .1, damp: .16, inter: .17, rail: .16, trip: .13, bell: .13, shard: .14, tangle: .13, wire: 0, c4: 0, breach: .2, lance: .3, drill: .2, bolt: .1, satchel: .14, gate: .11, squeak: .12, bulk: .16, uplink: 0, ext: .1, gas: .15 };
+const PROP = new Set(['ext', 'gas']), solid = e => e.type === 'gas' ? [.16, 1.05, .15] : e.type === 'ext' ? [-.2, .16, .1] : e.type === 'gate' ? [.06, .24, .1] : [.05, .08, ENT_R[e.type]]; // hit shape: bottom, top, radius
 
 // World-changing events are applied by this one function on every peer
 export function applyWorld(w, e) {
@@ -68,14 +68,16 @@ export function fly(w, e, dt) { // one step of flight; returns what was struck
 }
 export function place(w, ents, b, id, dir) { // where a gadget would go if it were set down now, or null
   const e = eyeOf(b), d = dir || dirOf(b.yaw, b.pitch), h = w.ray(e.x, e.y, e.z, ...d, 2.4), up = [0, 1, 0], sn = Math.sin(b.yaw), cs = Math.cos(b.yaw);
-  const stick = () => ({ x: h.x + h.n[0] * .03, y: h.y + h.n[1] * .03, z: h.z + h.n[2] * .03, n: h.n, yaw: b.yaw, panel: h.panel ? h.panel.id : -1 });
-  const floorAt = r => { const f = w.ray(b.x - sn * r, b.y + .9, b.z - cs * r, 0, -1, 0, 2.4); return f && Math.abs(f.y - b.y) < .85 && !w.blocked(f.x - .2, f.y + .05, f.z - .2, f.x + .2, f.y + .6, f.z + .2) ? f : null; };
+  const stick = () => ({ x: h.x + h.n[0] * .03, y: h.y + h.n[1] * .03, z: h.z + h.n[2] * .03, n: h.n, yaw: b.yaw, panel: h.panel ? h.panel.id : -1 }), under = f => f.panel ? f.panel.id : -1;
+  const floorAt = (r, s = sn, c = cs) => { const f = w.ray(b.x - s * r, b.y + .9, b.z - c * r, 0, -1, 0, 2.4); return f && Math.abs(f.y - b.y) < .85 && !w.blocked(f.x - .2, f.y + .05, f.z - .2, f.x + .2, f.y + .6, f.z + .2) ? f : null; };
   switch (id) {
     case 'breach': case 'lance': return h && h.panel && h.cell !== GLASS && (id === 'lance' || !h.panel.reinf) ? stick() : null;
     case 'drill': return h && (h.panel || h.box.slab) ? { ...stick(), d } : null;
-    case 'damp': case 'inter': { const f = floorAt(.8); return f && { x: f.x, y: f.y + .02, z: f.z, yaw: b.yaw, n: up }; }
-    case 'wire': { const f = floorAt(1.1); return f && { x: f.x, y: f.y, z: f.z, yaw: b.yaw, n: up }; }
-    case 'shield': { const f = floorAt(.95); if (!f) return null; const al = Math.abs(sn) > .7, hx = al ? .06 : .6, hz = al ? .6 : .06; return w.blocked(f.x - hx, f.y + .08, f.z - hz, f.x + hx, f.y + .9, f.z + hz) ? null : { x: f.x, y: f.y, z: f.z, yaw: al ? Math.PI / 2 : 0, n: up, hx, hz }; }
+    case 'damp': case 'inter': { const f = floorAt(.8); return f && { x: f.x, y: f.y + .02, z: f.z, yaw: b.yaw, n: up, panel: under(f) }; }
+    case 'wire': { const f = floorAt(1.1); return f && { x: f.x, y: f.y, z: f.z, yaw: b.yaw, n: up, panel: under(f) }; }
+    case 'gate': { const yaw = dir ? Math.atan2(-dir[0], -dir[2]) : b.yaw, s = Math.sin(yaw), c = Math.cos(yaw), f = floorAt(.8, s, c), q = f && w.ray(f.x, f.y + .16, f.z, -s, 0, -c, 1.75); return f && { x: f.x, y: f.y, z: f.z, yaw, n: up, panel: under(f), len: q ? Math.max(.25, q.t) : 1.75 }; }
+    case 'bulk': return h && (h.box || h.panel.kind !== 'barr' && h.cell !== GLASS) ? stick() : null;
+    case 'shield': { const f = floorAt(.95); if (!f) return null; const al = Math.abs(sn) > .7, hx = al ? .06 : .6, hz = al ? .6 : .06; return w.blocked(f.x - hx, f.y + .08, f.z - hz, f.x + hx, f.y + .9, f.z + hz) ? null : { x: f.x, y: f.y, z: f.z, yaw: al ? Math.PI / 2 : 0, n: up, hx, hz, panel: under(f) }; }
     case 'trip': {
       let o = null, bd = 1.8; const L = [...ents.values()]; for (const q of w.openings) { const c = { x: q.axis === 'x' ? q.c : q.u, y: q.y0 - (q.kind === 'win' ? .9 : 0), z: q.axis === 'x' ? q.u : q.c }, k = dist3(c, b), dx = c.x - b.x, dz = c.z - b.z; if (k < bd && q.kind !== 'arch' && (-sn * dx - cs * dz) / (Math.hypot(dx, dz) || 1) > .3 && !L.some(x => x.type === 'trip' && x.op === q.id)) { bd = k; o = q; } }
       if (!o) return null; const s = o.axis === 'x' ? Math.sign(b.x - o.c) || 1 : Math.sign(b.z - o.c) || 1; return { op: o.id, x: o.axis === 'x' ? o.c + s * .14 : o.u0 + .08, z: o.axis === 'x' ? o.u0 + .08 : o.c + s * .14, y: o.y0 + .35, n: o.axis === 'x' ? [0, 0, 1] : [1, 0, 0], ax: o.axis, w: o.u1 - o.u0, yaw: 0 };
@@ -91,6 +93,7 @@ export function place(w, ents, b, id, dir) { // where a gadget would go if it we
 
 // Where the lens of a drone or camera sits. The picture and the scan both start here.
 export const isDrone = e => e.type === 'drone' || e.type === 'zdrone';
+const outward = (n, d) => Math.abs(n[1]) > .5 ? Math.atan2(-d[0], -d[2]) : Math.atan2(-n[0], -n[2]); // a camera on a wall looks into the room, one on the floor the way it was put down
 export const lens = (e, yaw) => { if (isDrone(e)) return { x: e.x, y: e.y + .13, z: e.z }; const n = e.n || [0, 0, 0]; return { x: e.x + n[0] * .08 - Math.sin(yaw) * .12, y: e.y + (n[1] || 0) * .08, z: e.z + n[2] * .08 - Math.cos(yaw) * .12 }; };
 export const SCAN = { t: 1, cone: .84, far: 45 }; // seconds to hold, cosine of the half angle, metres
 
@@ -145,9 +148,12 @@ export class Sim {
     this.roster(); this.nav = new Nav(this.world); this.found = this.opts.reveal ? 1 : 0; this.setPhase('prep', this.opts.prep); for (const t of this.teams) t.newRound(); for (const b of this.brains.values()) b.newRound();
   }
   // ---- entities
-  add(type, o) { const e = { id: this.eid++, type, off: 0, x: 0, y: 0, z: 0, yaw: 0, n: [0, 1, 0], hp: 1, born: this.t, ...o }; this.ents.set(e.id, e); this.emit({ e: 'add', ent: { id: e.id, type, owner: e.owner, team: e.team, x: r3(e.x), y: r3(e.y), z: r3(e.z), yaw: r3(e.yaw), pitch: e.pitch, n: e.n, kind: e.kind, label: e.label, ax: e.ax, w: e.w, ch: e.ch, on: e.on } }); return e; }
+  add(type, o) { const e = { id: this.eid++, type, off: 0, x: 0, y: 0, z: 0, yaw: 0, n: [0, 1, 0], hp: 1, born: this.t, ...o }; this.ents.set(e.id, e); this.emit({ e: 'add', ent: { id: e.id, type, owner: e.owner, team: e.team, x: r3(e.x), y: r3(e.y), z: r3(e.z), yaw: r3(e.yaw), pitch: e.pitch, n: e.n, kind: e.kind, label: e.label, ax: e.ax, w: e.w, ch: e.ch, on: e.on, len: e.len && r2(e.len) } }); return e; }
   del(e, fx) { if (!this.ents.has(e.id)) return; this.ents.delete(e.id); if (e.boxId) this.emit({ e: 'unbox', id: e.boxId }); this.emit({ e: 'del', id: e.id, fx, x: r2(e.x), y: r2(e.y), z: r2(e.z) }); }
   launchDrone(p, type, x, y, z) { return this.add(type, { x, y, z, yaw: p.b.yaw, owner: p.i, team: p.team, vx: 0, vy: 0, vz: 0, ch: type === 'zdrone' ? 3 : 0 }); }
+  // What sticks to a wall, or stands on a floor, goes when that spot is shot or blown away.
+  adrift(e) { const P = this.world.panels[e.panel]; if (!P) return false; if (!P.up) return true; const [u, v] = this.world.uv(P, e.x, e.y, e.z); return !P.m[clamp(Math.floor((v - P.v0) / P.cv), 0, P.nv - 1) * P.nu + clamp(Math.floor((u - P.u0) / P.cu), 0, P.nu - 1)]; }
+  short(e, r, dur) { this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r, fx: 'emp' }); for (const x of this.ents.values()) if (ELECTRONIC.has(x.type) && x.team !== e.team && dist3(x, e) < r) { x.off = this.t + dur; this.emit({ e: 'off', id: x.id, dur }); } }
   jammed(e, r = 2.8) { for (const j of this.ents.values()) if (j.type === 'damp' && j.off < this.t && dist3(j, e) < r) return true; return false; }
   // ---- damage
   hurt(q, dmg, by, o = {}) {
@@ -189,7 +195,7 @@ export class Sim {
     let ent = null; for (const e of this.ents.values()) { if (e.type === 'port') { const s = segHit(o, d, [e.x + e.n[0] * .13 - (e.ax === 'z' ? .12 : 0), e.y - PORT.b - .1, e.z + e.n[2] * .13 - (e.ax === 'x' ? .12 : 0)], [e.x + e.n[0] * .13 + (e.ax === 'z' ? .12 : 0), e.y - PORT.b - .1, e.z + e.n[2] * .13 + (e.ax === 'x' ? .12 : 0)], .075); if (s >= 0 && (!ent || s < ent.t)) ent = { t: s, e }; continue; } const R = ENT_R[e.type]; if (!R || (e.owner === p.i && e.type !== 'drone')) continue; const [lo, hi] = solid(e), s = segHit(o, d, [e.x, e.y + lo, e.z], [e.x, e.y + hi, e.z], R); if (s >= 0 && (!ent || s < ent.t)) ent = { t: s, e }; }
     for (let n = 0; n < 7; n++) {
       const h = this.world.ray(o[0], o[1], o[2], d[0], d[1], d[2], max, { skip }), ht = h ? h.t : max, B = bodies[0];
-      if (ent && ent.t < ht && (!B || ent.t < B[1].t)) { if (ent.e.type === 'port') { this.eject(ent.e); return this.at(o, d, ent.t, 'metal'); } if (PROP.has(ent.e.type)) { this.pop(ent.e, p.i); return this.at(o, d, ent.t, 'metal'); } if (ent.e.team !== p.team && !['wire'].includes(ent.e.type)) { this.award(p, 10, GNAME[ent.e.type] + ' destroyed'); this.del(ent.e, 'spark'); } return this.at(o, d, ent.t, 'metal'); }
+      if (ent && ent.t < ht && (!B || ent.t < B[1].t)) { if (ent.e.type === 'port') { this.eject(ent.e); return this.at(o, d, ent.t, 'metal'); } if (PROP.has(ent.e.type)) { this.pop(ent.e, p.i); return this.at(o, d, ent.t, 'metal'); } if (ent.e.type === 'bulk' && d[0] * ent.e.n[0] + d[1] * ent.e.n[1] + d[2] * ent.e.n[2] < 0) return this.at(o, d, ent.t, 'metal', ent.e.n); if (ent.e.team !== p.team && !['wire'].includes(ent.e.type)) { this.award(p, 10, GNAME[ent.e.type] + ' destroyed'); this.del(ent.e, 'spark'); } return this.at(o, d, ent.t, 'metal'); }
       if (B && B[1].t < ht) { const [q, hb] = B, dd = hb.t, fall = dd < wp.fall[0] ? 1 : dd > wp.fall[1] ? wp.fall[2] : 1 - (1 - wp.fall[2]) * (dd - wp.fall[0]) / (wp.fall[1] - wp.fall[0]); if (q.shield && !q.down && q.b.stance < 2 && (q.b.yaw, this.facing(q, p.b) > .45) && !(q.ads > .5 && hb.part === 'head')) return this.at(o, d, hb.t, 'metal'); this.hurt(q, dmg * fall, p.i, { part: wp.pellets && hb.t > 5 && hb.part === 'head' ? 'body' : hb.part, w: id }); return this.at(o, d, hb.t, 'flesh'); }
       if (!h) return this.at(o, d, max, 'air');
       if (h.panel) { const P = h.panel; if (h.cell === GLASS) { const [u, v] = this.world.uv(P, h.x, h.y, h.z); this.emit({ e: 'cg', p: P.id, u: r2(u), v: r2(v), k: .06, x: r2(h.x), y: r2(h.y), z: r2(h.z) }); return this.at(o, d, h.t, 'glass', h.n); } if (P.reinf) return this.at(o, d, h.t, 'metal', h.n); { const [u, v] = this.world.uv(P, h.x, h.y, h.z), k = h.t + (t || 0) * .5, R = wp.pellets ? wp.hole * clamp(1.12 - k / 15, 0, 1) : 0; cv.push(R > .034 ? [P.id, r2(u), r2(v), r2(R), 1.2, Math.round(wp.wear * clamp(1.3 - k / 9, .3, 1))] : [P.id, r2(u), r2(v), wp.hole, 1, Math.round(wp.wear * (wp.pellets ? .3 : 1))]); } this.thru.push(this.at(o, d, h.t, P.kind === 'barr' || P.kind === 'hatch' ? 'plank' : P.kind === 'floor' ? 'wood' : 'plaster', h.n)); dmg *= P.kind === 'barr' ? .85 : .7; skip.add(P); if (t === 0) t = h.t; }
@@ -225,11 +231,12 @@ export class Sim {
       case 'zap': if (![...this.ents.values()].some(x => x.type === 'zdrone' && x.owner === i)) { const z = this.launchDrone(p, 'zdrone', e.x + d[0] * .4, p.b.y + .5, e.z + d[2] * .4); z.vx = d[0] * 4; z.vz = d[2] * 4; use(); } break;
       case 'breach': case 'lance': if (pl) set(); break;
       case 'drill': if (pl) set({ d, blow: this.t + 2.6 }); break;
-      case 'pulse': case 'frag': case 'smoke': case 'stun': case 'impact': case 'bolt': case 'satchel': case 'tangle': case 'shard': case 'rail': case 'eye': case 'bell': this.add('proj', { ...own, ...launch(e, d, id) }); use(); break;
+      case 'pulse': case 'frag': case 'smoke': case 'stun': case 'impact': case 'bolt': case 'satchel': case 'tangle': case 'shard': case 'rail': case 'eye': case 'bell': case 'jolt': case 'squeak': this.add('proj', { ...own, ...launch(e, d, id) }); use(); break;
       case 'quake': if (this.quake < this.t) { use(); this.quake = this.t + 5.5; this.quakeOn = this.t + 3; this.emit({ e: 'quake', by: i }); } break;
       case 'glare': { use(); this.emit({ e: 'glare', i }); for (const q of this.players) if (q.team !== p.team && q.alive && dist3(q.b, p.b) < 6.5 && this.facing(p, q.b) > .75 && W1.los(e, eyeOf(q.b)) && this.facing(q, p.b) > .1) this.stun(q, 'flash', 2.8); break; }
       case 'hijack': use(); this.hijack = this.t + 15; this.emit({ e: 'hijack', dur: 15 }); break;
-      case 'trip': case 'wire': if (pl) set(); break;
+      case 'trip': case 'wire': case 'gate': if (pl) set(); break;
+      case 'bulk': if (pl) set({ yaw: outward(pl.n, d), pitch: 0, label: SECOND.bulk.name }); break;
       case 'damp': case 'inter': if (pl) set({ ch: id === 'inter' ? 2 : 0 }); break;
       case 'shield': if (pl) { const id2 = 1e6 + this.eid, { hx, hz } = pl; this.nav.refresh({ x0: pl.x - hx, x1: pl.x + hx, z0: pl.z - hz, z1: pl.z + hz }, this.nav.lvl(pl.y)); this.emit({ e: 'box', b: { x0: r3(pl.x - hx), x1: r3(pl.x + hx), y0: r3(pl.y), y1: r3(pl.y + .95), z0: r3(pl.z - hz), z1: r3(pl.z + hz), mat: 'metal', id: id2 } }); set({ boxId: id2 }); } break;
       case 'port': if (pl && pl.why) this.emit({ e: 'tell', i, s: pl.why }); else if (pl) { this.emit({ e: 'glass', p: pl.panel, u: pl.u, v: pl.v, s: pl.side }); set(); } break;
@@ -247,7 +254,7 @@ export class Sim {
   droneFire(i, m) { const e = this.ents.get(m.id); if (!e || e.owner !== i || e.type !== 'zdrone' || e.ch <= 0 || this.jammed(e) || this.t < (e.next || 0)) return; e.ch--; e.next = this.t + .6; const o = [e.x, e.y + .1, e.z]; let best = null; for (const x of this.ents.values()) if (x.team !== e.team && ELECTRONIC.has(x.type)) { const t = segHit(o, m.d, [x.x, x.y, x.z], [x.x, x.y + .05, x.z], .3); if (t >= 0 && t < 14 && (!best || t < best.t)) best = { t, x }; } const h = this.world.ray(...o, ...m.d, 14), end = best && (!h || h.t > best.t - .35) ? best.t : h ? h.t : 14; if (best && end === best.t) { this.award(this.players[i], 20, GNAME[best.x.type] + ' destroyed'); this.del(best.x, 'spark'); } this.emit({ e: 'zap', id: e.id, o: o.map(r2), h: this.at(o, m.d, end, 'metal'), ch: e.ch }); }
   // ---- intel. A team learns who it is up against by looking: a scan, a pinged gadget, or a body on the floor.
   known(q, by) { if (q.seen || !q.op) return; q.seen = 1; this.emit({ e: 'id', i: q.i, by }); if (by >= 0) this.award(this.players[by], 10, 'Operator identified'); }
-  eyeOn(p, id) { const e = this.ents.get(id); return e && e.off < this.t && !this.jammed(e) && (isDrone(e) || e.type === 'cam' || e.type === 'eye') && (e.team === p.team || p.team === ATK && this.hijack > this.t && !isDrone(e)) ? e : null; }
+  eyeOn(p, id) { const e = this.ents.get(id); return e && e.off < this.t && !this.jammed(e) && (isDrone(e) || CAMS.has(e.type)) && (e.team === p.team || p.team === ATK && this.hijack > this.t && !isDrone(e)) ? e : null; }
   spotted(q, p, src) { // the one place where being seen by a lens turns into a red marker
     q.scanBy = p.i; q.scanT = this.t; this.known(q, p.i); this.mark(q, p.team, 2.6); if (this.t - (q.warnT ?? -9) > 2.2) { q.warnT = this.t; this.emit({ e: 'spotted', i: q.i, k: src.type }); }
   }
@@ -328,7 +335,7 @@ export class Sim {
   tickEnts(dt) {
     const T = this.t, live = this.phase === 'action';
     for (const e of [...this.ents.values()]) {
-      if (!this.ents.has(e.id)) continue; const on = e.off < T, foe = (r, dy = 1.2) => this.players.find(q => q.alive && !q.down && q.team !== e.team && Math.abs(q.b.y + .6 - e.y) < dy && Math.hypot(q.b.x - e.x, q.b.z - e.z) < r);
+      if (!this.ents.has(e.id)) continue; if (e.panel >= 0 && e.type !== 'port' && this.adrift(e)) { this.del(e, 'spark'); continue; } const on = e.off < T, foe = (r, dy = 1.2) => this.players.find(q => q.alive && !q.down && q.team !== e.team && Math.abs(q.b.y + .6 - e.y) < dy && Math.hypot(q.b.x - e.x, q.b.z - e.z) < r);
       switch (e.type) {
         case 'proj': this.tickProj(e, dt); break;
         case 'drone': case 'zdrone': if (e.held === undefined || T - e.held > .2) { const inp = e.ai || {}; if (Math.abs(e.vx) + Math.abs(e.vz) + Math.abs(e.vy) > .02 || inp.f || !e.ground) moveDrone(this.world, e, on && !this.jammed(e) ? inp : {}, dt); } break;
@@ -340,6 +347,8 @@ export class Sim {
         case 'bell': if (live && on) { const q = foe(1.8); if (q) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r: 3.5, fx: 'bell' }); for (const z of this.players) if (z.alive && dist3(z.b, e) < 4 && this.world.los({ x: e.x + e.n[0] * .1, y: e.y + .1, z: e.z + e.n[2] * .1 }, eyeOf(z.b))) this.stun(z, 'conc', 6); } } break;
         case 'tangle': if (live) { const q = foe(1.7); if (q) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r: 2, fx: 'bell' }); this.stun(q, 'conc', 4); this.hurt(q, 10, e.owner, { part: 'limb', w: 'tangle' }); this.mark(q, ATK, 3); } } break;
         case 'trip': if (live && on) { const o = this.world.openings[e.op]; for (const q of this.players) if (q.alive && q.team !== e.team && Math.abs((o.axis === 'x' ? q.b.x : q.b.z) - o.c) < .4 && Math.abs((o.axis === 'x' ? q.b.z : q.b.x) - o.u) < .8 && q.b.y > o.y0 - 1.2 && q.b.y < o.y1) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r: 2.5, fx: 'boom' }); this.hurt(q, 55, e.owner, { w: 'trip' }); break; } } break;
+        case 'gate': if (live && T - e.born > 1) { const dx = -Math.sin(e.yaw), dz = -Math.cos(e.yaw); if (this.players.some(q => { if (!q.alive || q.down || q.team === e.team || Math.abs(q.b.y - e.y) > .9) return false; const X = q.b.x - e.x, Z = q.b.z - e.z, k = X * dx + Z * dz; return k > 0 && k < e.len + .2 && Math.abs(X * dz - Z * dx) < .36; })) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.explode(e.x + dx * .45, e.y + .3, e.z + dz * .45, 2.7, 110, e.owner); } } break;
+        case 'squeak': if (live && on && T - (e.rang ?? -9) > 1.4) { const q = foe(2.5, 1.7); if (q) { e.rang = T; this.emit({ e: 'whistle', id: e.id }); this.noise(e.x, e.y, e.z, 26, q.i); } } break;
         case 'wire': for (const q of this.players) if (q.alive && q.team !== e.team && Math.abs(q.b.y - e.y) < .6 && Math.hypot(q.b.x - e.x, q.b.z - e.z) < 1.15) { q.slow = Math.max(q.slow, .5); if (T - (e.rat || 0) > .6 && q.b.moving > .3) { e.rat = T; this.emit({ e: 'rattle', x: r2(e.x), y: r2(e.y), z: r2(e.z) }); this.noise(e.x, e.y, e.z, 12, q.i); if (live && [...this.ents.values()].some(r => r.type === 'rail' && r.off < T && dist3(r, e) < 2.6)) this.hurt(q, 3, e.owner, { part: 'limb', w: 'rail' }); } } break;
         case 'c4': { const q = this.players[e.on]; if (!q.alive) { this.del(e); break; } e.x = q.b.x; e.y = q.b.y + q.b.h * .55; e.z = q.b.z; if (e.blow && T >= e.blow) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); if (!live) break; this.kill(q, e.owner, { w: 'c4' }); this.explode(e.x, e.y, e.z, 2.4, 60, e.owner, { carve: .6 }); } break; }
         case 'port': if (!this.world.panels[e.panel].m.includes(GLASS)) this.del(e); break;
@@ -349,15 +358,15 @@ export class Sim {
   }
   tickProj(e, dt) {
     const w = this.world; e.fuse -= dt; const h = e.rest ? null : fly(w, e, dt); if (h) {
-      if (e.kind === 'impact') { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.explode(e.x, e.y, e.z, 2.4, 62, e.owner, { carve: .75 }); return; }
-      if (e.stick) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); if (e.kind === 'bolt' && !h.panel) { this.emit({ e: 'fizz', x: r2(e.x), y: r2(e.y), z: r2(e.z) }); return; } this.add(e.kind, { owner: e.owner, team: e.team, x: h.x + h.n[0] * .02, y: h.y + h.n[1] * .02, z: h.z + h.n[2] * .02, n: h.n, yaw: Math.atan2(-h.n[0], -h.n[2]) + (h.n[1] ? 0 : Math.PI), pitch: 0, panel: h.panel ? h.panel.id : -1, blow: e.kind === 'bolt' ? this.t + 1.6 : 0, label: e.kind === 'eye' ? 'Watch Eye' : undefined }); return; }
+      if (e.kind === 'impact') { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.explode(e.x, e.y, e.z, 2.4, 62, e.owner, { carve: .75 }); return; } if (e.kind === 'jolt') { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); this.short(e, 2.6, 9); return; }
+      if (e.stick) { this.ents.delete(e.id); this.emit({ e: 'del', id: e.id }); if (e.kind === 'bolt' && !h.panel) { this.emit({ e: 'fizz', x: r2(e.x), y: r2(e.y), z: r2(e.z) }); return; } this.add(e.kind, { owner: e.owner, team: e.team, x: h.x + h.n[0] * .02, y: h.y + h.n[1] * .02, z: h.z + h.n[2] * .02, n: h.n, yaw: outward(h.n, [e.vx, 0, e.vz]), pitch: 0, panel: h.panel ? h.panel.id : -1, blow: e.kind === 'bolt' ? this.t + 1.6 : 0, label: e.kind === 'eye' ? 'Watch Eye' : undefined }); return; }
       if (h.hard) this.emit({ e: 'tink', x: r2(e.x), y: r2(e.y), z: r2(e.z) });
     }
     if (e.y < -6) { this.del(e); return; } if (e.fuse > 0) return; this.ents.delete(e.id); this.emit({ e: 'del', id: e.id });
     if (e.kind === 'frag') this.explode(e.x, e.y + .05, e.z, 5, 150, e.owner, { carve: .6 });
     else if (e.kind === 'smoke') this.add('smoke', { x: e.x, y: e.y, z: e.z, team: e.team, owner: e.owner, until: this.t + 12 });
     else if (e.kind === 'stun') { this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r: 1, fx: 'flash' }); for (const q of this.players) if (q.alive) { const c = eyeOf(q.b), d = dist3(c, e); if (d < 11 && w.los({ x: e.x, y: e.y + .1, z: e.z }, c)) { const f = this.facing(q, e); this.stun(q, 'flash', (f > .3 ? 3.4 : 1.1) * (1 - d / 16)); } } }
-    else if (e.kind === 'pulse') { this.emit({ e: 'boom', x: e.x, y: e.y, z: e.z, r: 5, fx: 'emp' }); for (const x of this.ents.values()) if (ELECTRONIC.has(x.type) && x.team !== e.team && dist3(x, e) < 5) { x.off = this.t + 12; this.emit({ e: 'off', id: x.id, dur: 12 }); } }
+    else if (e.kind === 'pulse') this.short(e, 5, 12);
   }
   smokeBlocks(a, b) { for (const s of this.ents.values()) if (s.type === 'smoke') { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = dx * dx + dy * dy + dz * dz || 1, t = clamp(((s.x - a.x) * dx + (s.y + .8 - a.y) * dy + (s.z - a.z) * dz) / l, 0, 1); if (Math.hypot(a.x + dx * t - s.x, a.y + dy * t - s.y - .8, a.z + dz * t - s.z) < 2.1) return true; } return false; }
   snapshot() {

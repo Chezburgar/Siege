@@ -4,7 +4,7 @@ An original 5v5 breach-and-hold shooter for the browser. Static files only, no b
 Every map, operator, weapon, sound and piece of music in it is the game's own.
 
 - **Map:** Saltmarsh Radio, a decommissioned coastal station: a basement, two floors, a tower and a courtyard, 62 rooms, seven sites and five attacker spawns. Walls, floors and hatches can be opened.
-- **Operators:** ten attackers and ten defenders, each with a role, an outfit, a gadget and its own animation (`js/data.js`, `js/outfits.js`, `js/anims.js`).
+- **Operators:** ten attackers and ten defenders, each with a role, an outfit, a gadget, three second gadgets to choose from and its own animations (`js/data.js`, `js/outfits.js`, `js/anims.js`).
 - **Modes:** 5v5 with bots, an empty building for practice, and online lobbies with six-character invite codes.
 
 ## Run locally
@@ -38,17 +38,22 @@ side swaps, operator bans and kill replays. The host can move players between te
 - **Recoil** is a pattern per gun (`kick` in `js/data.js`): each climbs, drifts and settles differently, and the loadout screen says how.
 - **Rappelling** works on every outside wall. Crouch turns you upside down, and moving sideways carries you around outside corners.
 - **Fire extinguishers** burst into foam when shot. **Gas bottles** burn for a moment and then go off.
+- **Second gadgets** include a Bollard Mine that guards your back, a Jolt Cap that knocks out electronics, a Dock Whistle that shrieks when an attacker comes near, and a Bulkhead Camera that is bulletproof from the front.
+- **What hangs on a wall falls with it:** a camera, mine or charge goes when the spot it sits on is shot or blown away.
 - **The Porthole** is a one-way window. A punch cracks it, three punches turn it opaque from both sides, and shooting the red canister drops the glass out.
 - **After you die** you see the kill from the other player's view, then watch teammates through their eyes. Everyone sees the kill that ended a round.
 - **Voice chat** is for your team, or for everyone if you choose so, with open mic, push to talk (U) or listen only. Every player can be muted. T opens team chat, Y chat with everyone.
 - **Sound** reaches you through the openings it can really take, so opening a wall changes what you hear.
 - **Bots** notice, react and turn at limited speed, share what they have seen, and attack in two groups that enter together.
 
+## Practice
+The empty building has standing targets, refilling gadgets and a stopped clock. B changes operator and guns at any time. After each burst a card shows where the shots went, how the gun pulls on its own, hits, distance, spread and how long the target took to go down. Settings can turn it off.
+
 Settings lists every key and lets players change them.
 
 ## Code
 `map.js` layout · `acoustics.js` how sound travels through doorways and holes · `world.js` collision, destruction, movement, navigation · `sim.js` match rules · `bots.js` AI ·
-`game.js` local player and camera · `aim.js` throw arcs and placement preview · `replay.js` kill replays · `anims.js` gadget animations · `gfx.js`, `shapes.js`, `models.js`, `outfits.js`, `fx.js` drawing ·
+`game.js` local player and camera · `aim.js` throw arcs and placement preview · `range.js` shooting readout · `replay.js` kill replays · `anims.js` gadget animations · `gfx.js`, `shapes.js`, `models.js`, `outfits.js`, `fx.js` drawing ·
 `audio.js` synthesised sound · `theme.js` menu theme · `net.js` lobbies · `talk.js` voice and text chat · `hud.js`, `main.js`, `admin.js` interface
 
 The menu theme, "Low Water", is generated in code. In Settings, players can use a music file of their own instead; it stays in their browser. The game does not use `assets/menu.mp3`.

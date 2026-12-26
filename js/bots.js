@@ -1,9 +1,9 @@
 // AI. Bots use the same body, weapons, interactions and gadgets as humans.
 // Team: shared intel and the round plan. Bot: senses, aim, movement. Positions are scored from the building itself, not hand-placed.
-import { ATK, DEF, WEAPONS, OP, SPEED, USE, PLACED, kit } from './data.js';
+import { ATK, DEF, WEAPONS, OP, SPEED, USE, PLACED, SECOND, kit } from './data.js';
 import { SITES, ROOMS, LV, roomAt, insideAt, FACADES } from './map.js';
 import { movePlayer, eyeOf, dirOf, clamp, wrap, dist3, tryVault, startRappel, rappelAction, EMPTY } from './world.js';
-import { inSite, interaction, lens } from './sim.js';
+import { inSite, interaction, lens, CAMS } from './sim.js';
 const rnd = (a, b) => a + Math.random() * (b - a), pickOf = a => a[Math.floor(Math.random() * a.length)], flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const DIFF = [ // react: seconds before the first shot, see: how fast something is noticed, err: aim error (rad), turn: rad/s
   { react: .62, see: 1.7, err: .055, turn: 4.2, head: .06, gap: 1.5, sup: 0 }, { react: .36, see: 2.8, err: .034, turn: 6.5, head: .18, gap: 1, sup: .25 }, { react: .21, see: 4.4, err: .019, turn: 10, head: .38, gap: .7, sup: .45 }];
@@ -35,7 +35,7 @@ export class Team {
   }
   watchCams(dt) { // somebody on defence keeps an eye on the station's cameras
     const s = this.s; if ((this.camT = (this.camT ?? 6) - dt) > 0) return; this.camT = 1.1; const b = this.bots().find(b => !b.p.alive || b.p.alive && !b.tgt && !b.p.use); if (!b) return;
-    for (const e of s.ents.values()) if ((e.type === 'cam' || e.type === 'eye') && e.team === DEF && e.off < s.t && Math.random() < .12 + (s.opts.diff || 0) * .1) for (const q of s.players) if (q.team === ATK && q.alive && s.t - (q.scanT ?? -9) > 5 && dist3(q.b, e) < 14) { const yaw = Math.atan2(-(q.b.x - e.x), -(q.b.z - e.z)), o = lens(e, yaw); if (s.inView(o, dirOf(yaw, Math.asin(clamp((q.b.y + 1 - o.y) / (dist3(q.b, o) || 1), -1, 1))), q)) { s.spotted(q, b.p, e); return; } }
+    for (const e of s.ents.values()) if (CAMS.has(e.type) && e.team === DEF && e.off < s.t && Math.random() < .12 + (s.opts.diff || 0) * .1) for (const q of s.players) if (q.team === ATK && q.alive && s.t - (q.scanT ?? -9) > 5 && dist3(q.b, e) < 14) { const yaw = Math.atan2(-(q.b.x - e.x), -(q.b.z - e.z)), o = lens(e, yaw); if (s.inView(o, dirOf(yaw, Math.asin(clamp((q.b.y + 1 - o.y) / (dist3(q.b, o) || 1), -1, 1))), q)) { s.spotted(q, b.p, e); return; } }
   }
   tick(dt) {
     const s = this.s; if (this.side === DEF && s.phase === 'action') this.watchCams(dt); if (this.side !== ATK || s.phase !== 'action') return; if (!this.plan) this.plan = this.attack(); if (this.exec) return;
@@ -161,7 +161,8 @@ export class Bot {
     const doors = w.openings.filter(o => o.lv === S.lv && o.kind !== 'arch').map(o => ({ o, c: { x: o.axis === 'x' ? o.c : o.u, z: o.axis === 'x' ? o.u : o.c } })).map(x => ({ ...x, at: stand(x.c, x.o.axis) })).filter(x => x.at), inner = doors.filter(x => !x.o.ext), dr = inner[(me * 2 + s.round) % Math.max(1, inner.length)];
     if (dr && me < 3 && !w.panels[dr.o.panel].up) jobs.push({ k: 'barricade', at: dr.at, look: { x: dr.c.x, y: y + 1.4, z: dr.c.z }, max: 12 }); const G = OP[p.op].gad, n = Math.min(3, G.n);
     if (['place', 'throw'].includes(G.mode)) for (let k = 0; k < n; k++) { if (G.id === 'port') { const x = walls.filter(x => x.q.u1 - x.q.u0 > 1.55)[(me + k * 3) % Math.max(1, walls.length)]; if (x && k < 2) jobs.push({ k: 'gad', s: 'g', at: x.at, look: { x: x.c.x, y: y + 1.4, z: x.c.z } }); continue; } if (G.id === 'rail') { const x = walls[k * 2]; if (x) jobs.push({ k: 'gad', s: 'g', at: x.at, look: { x: x.c.x, y: y + .3, z: x.c.z } }); continue; } const x = doors[(me + k * 2 + 1) % Math.max(1, doors.length)]; if (!x) break; const off = G.id === 'trip' ? 0 : G.id === 'eye' ? 0 : .95; jobs.push({ k: 'gad', s: 'g', at: x.at, look: { x: x.c.x + (x.o.axis === 'z' ? off : 0), y: y + (G.id === 'eye' ? 2.7 : ['damp', 'inter'].includes(G.id) ? .2 : .5), z: x.c.z + (x.o.axis === 'x' ? off : 0) } }); }
-    if (['wire', 'shield'].includes(p.sec)) { const x = inner[(me + 2) % Math.max(1, inner.length)]; if (x) jobs.push({ k: 'gad', s: 's', at: x.at, look: { x: x.c.x, y: y + .4, z: x.c.z } }); } return jobs;
+    if (['wire', 'shield'].includes(p.sec)) { const x = inner[(me + 2) % Math.max(1, inner.length)]; if (x) jobs.push({ k: 'gad', s: 's', at: x.at, look: { x: x.c.x, y: y + .4, z: x.c.z } }); }
+    if (['squeak', 'bulk'].includes(p.sec)) for (let k = 0; k < SECOND[p.sec].n; k++) { const x = doors[(me * 2 + k * 3 + 2) % Math.max(1, doors.length)], o = k % 2 ? -.95 : .95; if (x) jobs.push({ k: 'gad', s: 's', at: x.at, look: { x: x.c.x + (x.o.axis === 'z' ? o : 0), y: y + (p.sec === 'bulk' ? 2 : .7), z: x.c.z + (x.o.axis === 'x' ? o : 0) } }); } return jobs;
   }
   // ---- attacking
   toss(q, slot) { const { s, p } = this, e = eyeOf(p.b), dx = q.x - e.x, dz = q.z - e.z, l = Math.hypot(dx, dz) || 1, a = .5 * Math.asin(Math.min(1, 13 * l / 150)) - .06, c = Math.cos(a); if (p.busy > s.t) return; this.look = { x: q.x, y: e.y + l * Math.sin(a), z: q.z, t: s.t + .8 }; s.windup(p.i, { s: slot, d: [dx / l * c, Math.sin(a), dz / l * c] }); }
@@ -191,7 +192,7 @@ export class Bot {
     if (R.st === 1) { if (o.lv > 1) { const dy = o.y0 - .2 - b.y; inp.f = Math.abs(dy) > .12 ? Math.sign(dy) : 0; if (inp.f) return; } if (!T.exec || s.t < T.exec) { p.ads = 1; return; } if (q.up) { if (!(p.busy > s.t)) s.melee(p.i); return; } const ok = o.lv > 1 ? rappelAction(W0, b) : tryVault(W0, b); if (ok) { s.emit({ e: 'rap', i: p.i, k: 'in' }); this.rap = 0; this.stage = 4; this.path = null; } else if ((R.f = (R.f || 0) + dt) > 3) R.t = 99; }
   }
   talk(dt) { // gadgets that belong to the approach rather than to a wall
-    const { s, p } = this, G = OP[p.op].gad.id; if ((this.gadT -= dt) > 0 || this.stage < 2 || p.gad <= 0 || p.busy > s.t) return; this.gadT = rnd(9, 18); if (['quake', 'hijack'].includes(G) && (this.T.exec || Math.random() < .4)) s.windup(p.i, { s: 'g' }); else if (G === 'pulse' && this.stage === 3) this.toss({ x: this.grp.door.x, z: this.grp.door.z }, 'g'); else if (G === 'tangle' && this.stage >= 3) { const e = eyeOf(p.b), dd = dirOf(p.b.yaw + Math.PI, -.5); s.windup(p.i, { s: 'g', d: dd }); } else if (G === 'drill' && this.stage === 3) { const e = eyeOf(p.b), q = this.grp.door, h = s.world.ray(e.x, e.y, e.z, q.nx, 0, q.nz, 2.3); if (h && h.panel) s.windup(p.i, { s: 'g', d: [q.nx, 0, q.nz] }); }
+    const { s, p } = this, G = OP[p.op].gad.id; if ((this.gadT -= dt) > 0 || this.stage < 2 || p.busy > s.t) return; this.gadT = rnd(9, 18); if (p.secN > 0 && p.sec === 'jolt' && this.stage === 3) { this.toss({ x: this.grp.door.x, z: this.grp.door.z }, 's'); return; } if (p.secN > 0 && p.sec === 'gate' && this.stage >= 3) { s.windup(p.i, { s: 's', d: dirOf(p.b.yaw + Math.PI, -.5) }); return; } if (p.gad <= 0) return; if (['quake', 'hijack'].includes(G) && (this.T.exec || Math.random() < .4)) s.windup(p.i, { s: 'g' }); else if (G === 'pulse' && this.stage === 3) this.toss({ x: this.grp.door.x, z: this.grp.door.z }, 'g'); else if (G === 'tangle' && this.stage >= 3) { const e = eyeOf(p.b), dd = dirOf(p.b.yaw + Math.PI, -.5); s.windup(p.i, { s: 'g', d: dd }); } else if (G === 'drill' && this.stage === 3) { const e = eyeOf(p.b), q = this.grp.door, h = s.world.ray(e.x, e.y, e.z, q.nx, 0, q.nz, 2.3); if (h && h.panel) s.windup(p.i, { s: 'g', d: [q.nx, 0, q.nz] }); }
   }
   // ---- preparation drone: get to the site, look around, hop when something is in the way
   drone(dt) {

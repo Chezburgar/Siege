@@ -31,9 +31,9 @@ export class Aim {
   }
   // see-through copy of something that is set down by hand
   ghost(world, ents, b, id, mesh, t) {
-    this.line.visible = this.ring.visible = this.end.visible = false; const q = place(world, ents, b, id), ok = q && !q.why; this.why = q && q.why || (ok ? '' : 'none'); const key = id + (ok ? (q.ax || '') + (q.n || []).map(v => v.toFixed(1)).join() + (q.w || '') : '');
-    if (ok && this.gid !== key) { if (this.gh) this.scene.remove(this.gh); this.gh = mesh({ type: id, ...q }); this.gh.traverse(m => { if (m.isMesh) { m.material = this.gm; m.renderOrder = 6; } }); this.scene.add(this.gh); this.gid = key; }
-    if (!this.gh) return q; this.gh.visible = !!ok; if (ok) { this.gh.position.set(q.x, q.y, q.z); if (['damp', 'inter', 'wire', 'shield'].includes(id)) this.gh.rotation.y = q.yaw; this.gm.opacity = .34 + Math.sin(t * 4) * .07; } return q;
+    this.line.visible = this.ring.visible = this.end.visible = false; const q = place(world, ents, b, id), ok = q && !q.why; this.why = q && q.why || (ok ? '' : 'none'); const key = id + (ok ? (q.ax || '') + (q.n || []).map(v => v.toFixed(1)).join() + (q.w || '') + (q.len ? q.len.toFixed(1) : '') : '');
+    if (ok && this.gid !== key) { if (this.gh) this.scene.remove(this.gh); this.gh = mesh({ type: id, ...q }); this.gh.traverse(m => { if (m.isMesh) { m.material = this.gm; m.renderOrder = 6; } }); if (id === 'gate') this.gh.children[1].scale.set(3.2, 3.2, q.len); this.scene.add(this.gh); this.gid = key; }
+    if (!this.gh) return q; this.gh.visible = !!ok; if (ok) { this.gh.position.set(q.x, q.y, q.z); if (['damp', 'inter', 'wire', 'shield', 'gate'].includes(id)) this.gh.rotation.y = q.yaw; this.gm.opacity = .34 + Math.sin(t * 4) * .07; } return q;
   }
 }
 export const flies = id => id in THROW && id !== 'bolt';
